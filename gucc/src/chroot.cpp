@@ -41,11 +41,11 @@ struct MountRow {
 constexpr auto kApiFlags = MS_NOSUID | MS_NOEXEC | MS_NODEV;
 
 // NOTE: arch-chroot setup
-constexpr std::array kChrootSetup{
+constexpr std::array<MountRow, 7> kChrootSetup{
     MountRow{.source = "proc", .sub = "/proc"sv, .fstype = "proc", .flags = kApiFlags},
     MountRow{.source = "sys", .sub = "/sys"sv, .fstype = "sysfs", .flags = kApiFlags | MS_RDONLY},
-    MountRow{.source = "efivarfs", .sub = "/sys/firmware/efi/efivars"sv, .fstype = "efivarfs", .flags = kApiFlags, .optional = true},
-    MountRow{.source = "udev", .sub = "/dev"sv, .fstype = "devtmpfs", .data = "mode=0755", .flags = MS_NOSUID},
+    // no efivarfs, and the /dev the installer itself sees (in a container, only the partitions of the install)
+    MountRow{.source = "/dev", .sub = "/dev"sv, .flags = MS_BIND, .make_private = true},
     MountRow{.source = "devpts", .sub = "/dev/pts"sv, .fstype = "devpts", .data = "mode=0620,gid=5", .flags = MS_NOSUID | MS_NOEXEC},
     MountRow{.source = "shm", .sub = "/dev/shm"sv, .fstype = "tmpfs", .data = "mode=1777", .flags = MS_NOSUID | MS_NODEV},
     MountRow{.source = "/run", .sub = "/run"sv, .flags = MS_BIND, .make_private = true},
