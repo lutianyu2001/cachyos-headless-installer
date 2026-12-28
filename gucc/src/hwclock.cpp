@@ -1,5 +1,7 @@
 #include "gucc/hwclock.hpp"
+#include "gucc/file_utils.hpp"
 #include "gucc/io_utils.hpp"
+#include "gucc/string_utils.hpp"
 
 #include <fmt/compile.h>
 #include <fmt/format.h>
@@ -11,13 +13,10 @@ using namespace std::string_view_literals;
 namespace {
 
 auto set_hwclock(std::string_view mode, std::string_view root_mountpoint) noexcept -> gucc::Result<void> {
-    for (const auto extra : {""sv, " --directisa"sv}) {
-        if (gucc::utils::arch_chroot_checked(fmt::format(FMT_COMPILE("hwclock --systohc --{}{}"), mode, extra), root_mountpoint)) {
-            spdlog::info("hwclock {} set on '{}'{}", mode, root_mountpoint, extra.empty() ? ""sv : " using direct ISA"sv);
-            return {};
-        }
-    }
-    return gucc::make_error(gucc::ErrorCode::SubprocessFailed, FMT_COMPILE("hwclock: failed to set {} clock on '{}'"), mode, root_mountpoint);
+    // the clock of the running computer is not this installer's to set (a container has no clock device at all):
+    // record only how the new system is to read it
+    const auto upper = mode == "utc"sv ? "UTC"sv : "LOCAL"sv;
+    return gucc::file_utils::write_file(gucc::utils::target_path(root_mountpoint, "/etc/adjtime"sv), fmt::format(FMT_COMPILE("0.0 0 0.0\n0\n{}\n"), upper));
 }
 
 }  // namespace
