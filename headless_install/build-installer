@@ -1,0 +1,21 @@
+#!/bin/sh
+# Builds the installer from this repository and installs it with what it needs. Runs on CachyOS: its live system, or
+# the container that `Containerfile` describes.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+
+# what the installer and the scripts around it call, then what the build needs
+pacman -Sy --noconfirm --needed arch-install-scripts btrfs-progs e2fsprogs xfsprogs f2fs-tools zfs-utils cryptsetup \
+  dosfstools efibootmgr refind xkeyboard-config jq go-yq openssh git base-devel cmake ninja
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# not the build type `Release`: its flags for gcc (`-fwhole-program`) do not link with the project's own shared library
+cmake -S "$here/.." -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_CXX_FLAGS='-O2 -DNDEBUG' \
+  -DENABLE_DEVENV=OFF -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build "$build" -j "$(nproc)"
+cmake --install "$build" > /dev/null
+ldconfig
+cachyos-installer --version
