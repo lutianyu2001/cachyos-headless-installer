@@ -35,12 +35,6 @@ include(CosLibrary)
 set(BUILD_SHARED_LIBS OFF)
 
 CPMAddPackage(
-  NAME ftxui
-  GITHUB_REPOSITORY vnepogodin/ftxui
-  GIT_TAG c1e0b1197b7c1825b61f8cddd5491df507769ada
-  EXCLUDE_FROM_ALL YES
-)
-CPMAddPackage(
   NAME fmt
   GITHUB_REPOSITORY fmtlib/fmt
   GIT_TAG 12.2.0
@@ -86,12 +80,6 @@ CPMAddPackage(
 # back to the cached setting for our own libraries
 unset(BUILD_SHARED_LIBS)
 
-# FIXME(vnepogodin): temp hack for ftxui
-target_compile_options(screen PRIVATE
-    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-deprecated;-Wno-float-equal>
-    $<$<CXX_COMPILER_ID:GNU>:-Wno-deprecated-declarations>
-)
-
 ##
 ## CONFIGURATION
 ##
@@ -111,18 +99,7 @@ target_compile_features(project_options INTERFACE cxx_std_26)
 ##
 add_executable(${PROJECT_NAME}
    src/definitions.hpp
-   src/installer_state.cpp src/installer_state.hpp
    src/install_observers.cpp src/install_observers.hpp
-   src/utils.cpp src/utils.hpp
-   src/disk.cpp src/disk.hpp
-   src/drivers.cpp src/drivers.hpp
-   src/widgets.cpp src/widgets.hpp
-   src/follow_process_log.hpp src/follow_process_log.cpp
-   src/crypto.cpp src/crypto.hpp
-   src/misc.cpp src/misc.hpp
-   src/installer_data.hpp
-   src/simple_tui.cpp src/simple_tui.hpp
-   src/tui.cpp src/tui.hpp
    src/main.cpp
    )
 # Link this 'library' to use the warnings specified in CompilerWarnings.cmake
@@ -154,10 +131,7 @@ if(COS_INSTALLER_BUILD_TESTS)
    add_subdirectory(tests)
 endif()
 
-target_link_libraries(${PROJECT_NAME} PRIVATE project_warnings project_options tui_includes spdlog::spdlog fmt::fmt ftxui::screen ftxui::dom ftxui::component ctre::ctre tomlplusplus::tomlplusplus gucc::gucc cachyos::installer-lib)
-if(NOT ENABLE_DEVENV)
-  target_link_libraries(${PROJECT_NAME} PRIVATE cpr::cpr)
-endif()
+target_link_libraries(${PROJECT_NAME} PRIVATE project_warnings project_options tui_includes spdlog::spdlog fmt::fmt gucc::gucc cachyos::installer-lib)
 
 option(ENABLE_UNITY "Enable Unity builds of projects" OFF)
 if(ENABLE_UNITY)

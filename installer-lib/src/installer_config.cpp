@@ -227,7 +227,7 @@ auto get_default_config() noexcept -> InstallerConfig {
     };
 }
 
-auto parse_installer_config(std::string_view json_content) noexcept
+auto parse_installer_config(std::string_view json_content, bool assume_headless) noexcept
     -> std::expected<InstallerConfig, std::string> {
     if (json_content.empty()) {
         return get_default_config();
@@ -290,6 +290,7 @@ auto parse_installer_config(std::string_view json_content) noexcept
             return std::unexpected(std::move(*err));
         }
     }
+    config.headless_mode = config.headless_mode || assume_headless;
 
     for (const auto& [key, out] : std::initializer_list<std::pair<const char*, std::optional<std::string>*>>{
              {"device", &config.device},

@@ -121,8 +121,9 @@ struct InstallerConfig {
 
 /// Parses installer configuration from JSON string content.
 /// @param json_content The JSON configuration content.
+/// @param assume_headless Treat the configuration as one for headless mode, whatever its 'headless_mode' says.
 /// @return InstallerConfig on success, or error string on failure.
-[[nodiscard]] auto parse_installer_config(std::string_view json_content) noexcept
+[[nodiscard]] auto parse_installer_config(std::string_view json_content, bool assume_headless = false) noexcept
     -> std::expected<InstallerConfig, std::string>;
 
 /// Validates that all required fields are present for headless mode.

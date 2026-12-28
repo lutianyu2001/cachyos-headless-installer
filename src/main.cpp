@@ -1,8 +1,5 @@
 #include "definitions.hpp"
 #include "install_observers.hpp"
-#include "installer_state.hpp"
-#include "tui.hpp"
-#include "utils.hpp"
 
 // import cachyos
 #include "cachyos/installer_config.hpp"
@@ -12,15 +9,18 @@
 #include "cachyos/system.hpp"
 
 // import gucc
-#include "gucc/cpu.hpp"
+#include "gucc/file_utils.hpp"
 #include "gucc/io_utils.hpp"
 #include "gucc/process.hpp"
 #include "gucc/string_utils.hpp"
 
 #include <unistd.h>  // for ttyname, STDIN_FILENO
 
+#include <expected>     // for expected, unexpected
+#include <iostream>     // for cin
 #include <string>       // for string
 #include <string_view>  // for string_view
+#include <utility>      // for move
 
 #include <fmt/compile.h>
 #include <fmt/core.h>
@@ -34,14 +34,67 @@ constexpr std::string_view kUsageMsg = R"(
 Usage: cachyos-installer [--config <path>] [--dry-run] [--version]
 
   --config <path>  Read installer config from <path> (default: ./settings.json).
-                   A config with "headless_mode": true installs unattended;
-                   otherwise the interactive TUI starts.
+                   There is only headless mode: the install does what the
+                   config says and asks nothing more. A config without
+                   `"headless_mode": true` is asked about once before that.
   --dry-run        Log every system-changing command instead of running it.
   --version        Print version and exit.
   --help           Show this help and exit.
 
 Must be run as root with an active network connection.
 )";
+
+namespace {
+
+// Asks on the terminal whether to go on, and takes anything but y or yes, also no answer at all, for a no.
+auto confirmed(std::string_view question) noexcept -> bool {
+    fmt::print("{} [y/N] ", question);
+    std::fflush(stdout);
+
+    std::string answer{};
+    if (!std::getline(std::cin, answer)) {
+        return false;
+    }
+    return answer == "y"sv || answer == "Y"sv || answer == "yes"sv;
+}
+
+// There is only headless mode: a config that does not set "headless_mode" is installed from in headless mode too,
+// once the user has agreed to that. A config that is missing is an error.
+auto parse_config(std::string_view config_path) noexcept -> std::expected<cachyos::installer::InstallerConfig, std::string> {
+    spdlog::info("CachyOS installer version '{}'", INSTALLER_VERSION);
+
+    const auto file_content = gucc::file_utils::read_whole_file(config_path);
+    if (file_content.empty()) {
+        return std::unexpected("not found or empty"s);
+    }
+
+    auto config = cachyos::installer::parse_installer_config(file_content);
+    if (!config) {
+        return std::unexpected(std::move(config.error()));
+    }
+    if (!config->headless_mode) {
+        const auto question = fmt::format("`\"headless_mode\": true` was not found in the config `{}`.\n"
+                                          "This installer only has headless mode: it installs what the config says and asks "
+                                          "nothing more.\nInstall in headless mode anyway?",
+            config_path);
+        if (!confirmed(question)) {
+            return std::unexpected("it does not set `\"headless_mode\": true`, and going on was not confirmed"s);
+        }
+        config = cachyos::installer::parse_installer_config(file_content, true);
+        if (!config) {
+            return std::unexpected(std::move(config.error()));
+        }
+    }
+    if (auto validation = cachyos::installer::validate_headless_config(*config); !validation) {
+        return std::unexpected(gucc::utils::join(validation.error(), "; "sv));
+    }
+    if (config->server_mode) {
+        spdlog::info("Server profile enabled!");
+    }
+    return config;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     std::string config_path{"settings.json"};
@@ -86,59 +139,29 @@ int main(int argc, char** argv) {
         gucc::utils::run_interactive({"/usr/bin/setterm"s, "-blank"s, "0"s, "-powersave"s, "off"s});
     }
 
-    const auto config = utils::parse_config(config_path);
+    const auto config = parse_config(config_path);
     if (!config) {
-        error_inter("Invalid config '{}': {}\n", config_path, config.error());
+        error_inter("Not installing from config `{}`: {}\n", config_path, config.error());
         return 1;
     }
-    if (config->headless_mode) {
-        if (!dry_run && !utils::check_root()) {
-            error_inter("Installer must be launched with root privileges!\n");
-            return 1;
-        }
-        cachyos::installer::logging::attach_stdout_sink();
-
-        cachyos::installer::InstallSession session{gucc::utils::default_runner()};
-        tui::detail::ScriptStdoutObserver script_output;
-        const auto output_handle = session.add_observer(script_output);
-
-        spdlog::info("Running installer in headless mode");
-        const auto result = cachyos::installer::run_from_config(*config, session);
-        for (const auto& warn : result.warnings) {
-            spdlog::warn("install warning: {}", warn);
-        }
-        for (const auto& err : result.errors) {
-            spdlog::error("install error: {}", err);
-        }
-        spdlog::shutdown();
-        return result.success ? 0 : 1;
-    }
-
-    // Check if installer has enough permissions.
-    if (!utils::check_root()) {
+    if (!dry_run && !cachyos::installer::check_root()) {
         error_inter("Installer must be launched with root privileges!\n");
         return 1;
     }
+    cachyos::installer::logging::attach_stdout_sink();
 
-    tui::init_state(*config);
+    cachyos::installer::InstallSession session{gucc::utils::default_runner()};
+    tui::detail::ScriptStdoutObserver script_output;
+    const auto output_handle = session.add_observer(script_output);
 
-    // Detect system information.
-    // e.g UEFI/BIOS, APPLE, INIT
-    utils::id_system();
-
-    if (!utils::handle_connection()) {
-        error_inter("An active network connection could not be detected, please connect and restart the installer.\n");
-        return 0;
+    spdlog::info("Running installer in headless mode");
+    const auto result = cachyos::installer::run_from_config(*config, session);
+    for (const auto& warn : result.warnings) {
+        spdlog::warn("install warning: {}", warn);
     }
-
-    // version and server mode logged earlier
-    spdlog::info("SYSTEM: '{}'", tui::state().inputs.ctx.is_uefi() ? "UEFI" : "BIOS");
-
-    // print cpu info
-    const auto& isa_levels = gucc::cpu::get_isa_levels();
-    spdlog::info("isa_levels:={}", isa_levels);
-
-    tui::init();
-
+    for (const auto& err : result.errors) {
+        spdlog::error("install error: {}", err);
+    }
     spdlog::shutdown();
+    return result.success ? 0 : 1;
 }
