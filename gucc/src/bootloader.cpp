@@ -229,7 +229,7 @@ auto install_systemd_boot(const SystemdBootInstallConfig& config) noexcept -> Re
     }
 
     // Install systemd-boot onto EFI
-    const auto& bootctl_cmd = fmt::format(FMT_COMPILE("bootctl --path={} install"), config.efi_directory);
+    const auto& bootctl_cmd = fmt::format(FMT_COMPILE("bootctl --variables=no --path={} install"), config.efi_directory);
     if (auto res = utils::arch_chroot_or_error(bootctl_cmd, config.root_mountpoint, "install systemd-boot"sv); !res) {
         return res;
     }
@@ -284,6 +284,10 @@ auto install_grub(const GrubConfig& grub_config, const GrubInstallConfig& grub_i
         }
         if (grub_install_config.is_removable) {
             result += " --removable";
+        }
+        if (grub_install_config.is_efi) {
+            // the firmware's boot entries and their order stay as they are
+            result += " --no-nvram"sv;
         }
         if (grub_install_config.is_efi && grub_install_config.efi_directory) {
             result += fmt::format(FMT_COMPILE(" --efi-directory={}"), *grub_install_config.efi_directory);
