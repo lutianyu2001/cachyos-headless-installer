@@ -277,9 +277,6 @@ auto install_grub_bios(const InstallContext& ctx, const TargetRoot& root) noexce
     }
     grub_config.disable_os_prober = ctx.disable_os_prober;
 
-    if (auto res = gucc::bootloader::clear_bios_boot(ctx.device); !res) {
-        spdlog::warn("Failed to clear the BIOS boot of {}: {}", ctx.device, res.error().context);
-    }
     return install_grub_with(ctx, root, grub_config, grub_install_config, "grub os-prober"sv);
 }
 

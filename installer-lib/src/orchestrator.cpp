@@ -268,7 +268,7 @@ auto run(InstallContext& ctx,
     // register secrets
     gucc::logger::register_secret(root_password);
     gucc::logger::register_secret(user.password);
-    if (const auto* layout = std::get_if<partition_strategy::CreateLayout>(&ctx.strategy); layout != nullptr) {
+    if (const auto* layout = std::get_if<partition_strategy::ApplyLayout>(&ctx.strategy); layout != nullptr) {
         if (layout->zfs_setup && layout->zfs_setup->passphrase) {
             gucc::logger::register_secret(*layout->zfs_setup->passphrase);
         }

@@ -176,15 +176,15 @@ auto get_mkfs_command(FilesystemType fs_type) noexcept -> std::string_view {
     }
 }
 
-auto format_partition(std::string_view device, FilesystemType fs_type) noexcept -> Result<void> {
-    const auto mkfs_cmd = get_mkfs_command(fs_type);
-    if (mkfs_cmd.empty()) {
-        return make_error(ErrorCode::Unsupported, FMT_COMPILE("no mkfs command for {} ({})"), filesystem_type_to_string(fs_type), device);
-    }
-    auto argv = utils::words(mkfs_cmd) | std::ranges::to<std::vector<std::string>>();
-    argv.emplace_back(device);
-    return utils::exec_or_error(argv, fmt::format(FMT_COMPILE("format {}"), device));
-}
+// auto format_partition(std::string_view device, FilesystemType fs_type) noexcept -> Result<void> {
+//     const auto mkfs_cmd = get_mkfs_command(fs_type);
+//     if (mkfs_cmd.empty()) {
+//         return make_error(ErrorCode::Unsupported, FMT_COMPILE("no mkfs command for {} ({})"), filesystem_type_to_string(fs_type), device);
+//     }
+//     auto argv = utils::words(mkfs_cmd) | std::ranges::to<std::vector<std::string>>();
+//     argv.emplace_back(device);
+//     return utils::exec_or_error(argv, fmt::format(FMT_COMPILE("format {}"), device));
+// }
 
 auto get_sfdisk_type_alias(FilesystemType fs_type) noexcept -> std::string_view {
     // see https://man.archlinux.org/man/sfdisk.8 for supported aliases

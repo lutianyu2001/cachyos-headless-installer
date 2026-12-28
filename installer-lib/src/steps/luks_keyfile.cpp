@@ -18,7 +18,7 @@ using namespace std::string_view_literals;
 namespace cachyos::installer::steps {
 
 auto luks_keyfile(InstallContext& ctx) noexcept -> std::expected<void, std::string> {
-    const auto* layout = std::get_if<partition_strategy::CreateLayout>(&ctx.strategy);
+    const auto* layout = std::get_if<partition_strategy::ApplyLayout>(&ctx.strategy);
     const auto* root   = gucc::utils::find_if_ptr(ctx.partition_schema, &gucc::fs::Partition::is_root);
     if (layout == nullptr || !layout->luks_passphrase || root == nullptr || !root->luks_uuid) {
         return {};

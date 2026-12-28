@@ -138,13 +138,13 @@ inline constexpr auto kDefaultRootFilesystem{gucc::fs::FilesystemType::Btrfs};
 
 /// Applies default partition schema onto device.
 /// @warning fully erases device.
-[[nodiscard]] auto auto_partition(std::string_view device, InstallContext::SystemMode mode,
-    gucc::bootloader::BootloaderType bootloader, gucc::fs::FilesystemType root_fs) noexcept
-    -> std::expected<std::vector<gucc::fs::Partition>, std::string>;
+// [[nodiscard]] auto auto_partition(std::string_view device, InstallContext::SystemMode mode,
+//     gucc::bootloader::BootloaderType bootloader, gucc::fs::FilesystemType root_fs) noexcept
+//     -> std::expected<std::vector<gucc::fs::Partition>, std::string>;
 
 /// Securely wipes a device.
-[[nodiscard]] auto secure_wipe(std::string_view device) noexcept
-    -> std::expected<void, std::string>;
+// [[nodiscard]] auto secure_wipe(std::string_view device) noexcept
+//     -> std::expected<void, std::string>;
 
 /// Automated ZFS setup: creates a new zpool with default datasets.
 [[nodiscard]] auto zfs_auto_pres(std::string_view partition,
@@ -156,7 +156,7 @@ inline constexpr auto kDefaultRootFilesystem{gucc::fs::FilesystemType::Btrfs};
     std::string_view pool_name, std::string_view mountpoint) noexcept
     -> std::expected<void, std::string>;
 
-/// Applies zfs setup on @p root_device, and imports the pool.
+/// Imports the pool of @p zfs_setup, which exists already, and mounts its datasets.
 [[nodiscard]] auto apply_zfs_root(const gucc::fs::ZfsSetupConfig& zfs_setup,
     std::string_view root_device, std::string_view mountpoint) noexcept
     -> std::expected<void, std::string>;

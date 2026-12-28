@@ -98,7 +98,7 @@ auto get_default_mount_opts(FilesystemType fs_type, bool is_ssd) noexcept -> std
 auto get_mkfs_command(FilesystemType fs_type) noexcept -> std::string_view;
 
 /// Formats @p device with mkfs.
-auto format_partition(std::string_view device, FilesystemType fs_type) noexcept -> Result<void>;
+// auto format_partition(std::string_view device, FilesystemType fs_type) noexcept -> Result<void>;
 
 /// @brief Get the sfdisk partition type alias for a filesystem
 /// @param fs_type The filesystem type

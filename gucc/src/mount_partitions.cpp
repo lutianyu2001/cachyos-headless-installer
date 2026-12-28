@@ -74,18 +74,8 @@ auto query_partition(std::string_view partition, std::int32_t& is_luks, std::int
     return {};
 }
 
-auto setup_esp_partition(std::string_view device, std::string_view mountpoint, std::string_view base_mountpoint, bool format, bool is_ssd) noexcept -> Result<fs::Partition> {
+auto setup_esp_partition(std::string_view device, std::string_view mountpoint, std::string_view base_mountpoint, [[maybe_unused]] bool format, bool is_ssd) noexcept -> Result<fs::Partition> {
     const auto& full_mountpoint = utils::target_path(base_mountpoint, mountpoint);
-
-    // Format esp part if requested
-    if (format) {
-        if (auto res = fs::format_partition(device, fs::FilesystemType::Vfat); !res) {
-            return std::unexpected(std::move(res.error()));
-        }
-        spdlog::info("Formatted ESP partition {} with {}", device, fs::get_mkfs_command(fs::FilesystemType::Vfat));
-        // let blkid see the fresh vfat before we mount it
-        utils::settle_devices();
-    }
 
     if (auto res = file_utils::create_directories(full_mountpoint); !res) {
         return std::unexpected(std::move(res.error()));

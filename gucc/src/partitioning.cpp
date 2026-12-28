@@ -127,45 +127,45 @@ auto gen_sfdisk_command(const std::vector<fs::Partition>& partitions, bool is_ef
     return sfdisk_commands;
 }
 
-auto run_sfdisk_part(std::string_view commands, std::string_view device) noexcept -> Result<void> {
-    if (auto res = utils::exec_or_error_with_input({"/usr/bin/sfdisk"s, "-w"s, "always"s, "-W"s, "always"s, std::string{device}}, commands, "partition disk"sv); !res) {
-        return res;
-    }
-    // let the new partition nodes/links appear before anyone formats them
-    utils::settle_devices();
-    return {};
-}
+// auto run_sfdisk_part(std::string_view commands, std::string_view device) noexcept -> Result<void> {
+//     if (auto res = utils::exec_or_error_with_input({"/usr/bin/sfdisk"s, "-w"s, "always"s, "-W"s, "always"s, std::string{device}}, commands, "partition disk"sv); !res) {
+//         return res;
+//     }
+//     // let the new partition nodes/links appear before anyone formats them
+//     utils::settle_devices();
+//     return {};
+// }
 
-auto erase_disk(std::string_view device) noexcept -> Result<void> {
-    const auto dev = std::string{device};
-    const std::array steps{
-        // 1. zero the first sector
-        std::vector{"/usr/bin/dd"s, "if=/dev/zero"s, fmt::format(FMT_COMPILE("of={}"), device), "bs=512"s, "count=1"s},
-        // 2. drop every filesystem/raid/partition-table signature
-        std::vector{"/usr/bin/wipefs"s, "-af"s, dev},
-        // 3. destroy GPT and MBR data structures
-        std::vector{"/usr/bin/sgdisk"s, "-Zo"s, dev},
-    };
-    for (const auto& argv : steps) {
-        if (auto res = utils::exec_or_error(argv, "erase disk"sv); !res) {
-            return res;
-        }
-    }
-    return {};
-}
+// auto erase_disk(std::string_view device) noexcept -> Result<void> {
+//     const auto dev = std::string{device};
+//     const std::array steps{
+//         // 1. zero the first sector
+//         std::vector{"/usr/bin/dd"s, "if=/dev/zero"s, fmt::format(FMT_COMPILE("of={}"), device), "bs=512"s, "count=1"s},
+//         // 2. drop every filesystem/raid/partition-table signature
+//         std::vector{"/usr/bin/wipefs"s, "-af"s, dev},
+//         // 3. destroy GPT and MBR data structures
+//         std::vector{"/usr/bin/sgdisk"s, "-Zo"s, dev},
+//     };
+//     for (const auto& argv : steps) {
+//         if (auto res = utils::exec_or_error(argv, "erase disk"sv); !res) {
+//             return res;
+//         }
+//     }
+//     return {};
+// }
 
-auto secure_wipe(std::string_view device) noexcept -> Result<void> {
-    return utils::exec_or_error(std::vector{"/usr/bin/wipe"s, "-Ifre"s, std::string{device}}, "wipe device"sv);
-}
+// auto secure_wipe(std::string_view device) noexcept -> Result<void> {
+//     return utils::exec_or_error(std::vector{"/usr/bin/wipe"s, "-Ifre"s, std::string{device}}, "wipe device"sv);
+// }
 
-auto make_clean_partschema(std::string_view device, const std::vector<fs::Partition>& partitions, bool is_efi) noexcept -> Result<void> {
-    // clear disk
-    if (auto res = erase_disk(device); !res) {
-        return res;
-    }
-    // apply schema
-    return run_sfdisk_part(gen_sfdisk_command(partitions, is_efi), device);
-}
+// auto make_clean_partschema(std::string_view device, const std::vector<fs::Partition>& partitions, bool is_efi) noexcept -> Result<void> {
+//     // clear disk
+//     if (auto res = erase_disk(device); !res) {
+//         return res;
+//     }
+//     // apply schema
+//     return run_sfdisk_part(gen_sfdisk_command(partitions, is_efi), device);
+// }
 
 auto generate_partition_schema_from_config(std::string_view device, const fs::DefaultPartitionSchemaConfig& config, bool is_efi) noexcept -> std::vector<fs::Partition> {
     // NOTE(vnepogodin): function partition schema assumes we will use whole drive, and ignores ZFS or BTRFS

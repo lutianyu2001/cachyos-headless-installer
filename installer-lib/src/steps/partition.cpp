@@ -69,7 +69,7 @@ auto partition(InstallContext& ctx) noexcept
     -> std::expected<void, std::string> {
     const auto is_efi = ctx.is_uefi();
 
-    // format+mount
+    // mount
     const auto record = [&ctx, is_efi](MountSelections selections) -> std::expected<void, std::string> {
         if (is_efi) {
             ctx.uefi_mount = selections.esp.device.empty() ? std::string{} : selections.esp.mountpoint;
@@ -90,53 +90,34 @@ auto partition(InstallContext& ctx) noexcept
             return {};
         },
         [&](const partition_strategy::ApplyLayout& layout) -> std::expected<void, std::string> {
-            spdlog::info("formatting and mounting an existing layout");
-            return record(layout.selections);
-        },
-        [&](const partition_strategy::CreateLayout& layout) -> std::expected<void, std::string> {
-            // refuse before the partition table is gone
-            auto selections = mount_selections_from_schema(layout.partitions, layout.btrfs_subvolumes, is_efi);
-            if (!selections) {
-                return std::unexpected(std::move(selections).error());
-            }
-
-            spdlog::info("creating {} partitions on '{}'", layout.partitions.size(), layout.device);
-            if (auto res = lift(gucc::disk::make_clean_partschema(layout.device, layout.partitions, is_efi),
-                    fmt::format(FMT_COMPILE("failed to write partition table on '{}'"), layout.device));
-                !res) {
-                return res;
-            }
+            spdlog::info("mounting an existing layout");
+            auto selections = layout.selections;
 
             // the mount detects the mapper, so fstab, crypttab and kernel params see it
             if (layout.luks_passphrase) {
-                const partition_planner::LuksFormatRequest luks{
-                    .device      = selections->root.device,
+                const partition_planner::LuksOpenRequest luks{
+                    .device      = selections.root.device,
                     .mapper_name = std::string{kLuksRootMapper},
                     .passphrase  = *layout.luks_passphrase,
-                    .extra_flags = {},
                 };
-                if (auto res = partition_planner::encrypt_partition(luks); !res) {
+                if (auto res = partition_planner::open_encrypted_partition(luks); !res) {
                     return res;
                 }
-                selections->root.device = gucc::disk::mapper_path(kLuksRootMapper);
+                selections.root.device = gucc::disk::mapper_path(kLuksRootMapper);
                 ctx.luks_mappers.emplace_back(kLuksRootMapper);
             }
 
             // zfs shits
             if (layout.zfs_setup) {
-                const auto root = gucc::utils::find_if_optional(layout.partitions, &gucc::fs::Partition::is_root);
-                if (!root) {
-                    return std::unexpected("zfs root requested but no partition is mounted at '/'"s);
-                }
-                if (auto res = apply_zfs_root(*layout.zfs_setup, root->device, ctx.mountpoint); !res) {
+                if (auto res = apply_zfs_root(*layout.zfs_setup, selections.root.device, ctx.mountpoint); !res) {
                     return res;
                 }
                 ctx.zfs_zpool_names.push_back(layout.zfs_setup->zpool_name);
                 ctx.zfs_encrypted = layout.zfs_setup->passphrase.has_value();
-                selections->root  = {};
+                selections.root   = {};
             }
 
-            return record(*std::move(selections));
+            return record(std::move(selections));
         },
     });
 }

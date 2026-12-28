@@ -53,25 +53,6 @@ auto resolve_zfs_vdev(std::string_view device) noexcept -> std::string {
     return std::string(device);
 }
 
-template <class Selection>
-auto format_if_requested(const Selection& selection) noexcept -> std::expected<void, std::string> {
-    if (!selection.format_requested) {
-        return {};
-    }
-    // ZFS on root in its own path
-    const auto fs_type = gucc::fs::string_to_filesystem_type(selection.fstype);
-    if (fs_type == gucc::fs::FilesystemType::Zfs) {
-        return {};
-    }
-    if (auto res = lift(gucc::fs::format_partition(selection.device, fs_type)); !res) {
-        return res;
-    }
-    spdlog::info("Formatted {} as {}", selection.device, selection.fstype);
-    // let blkid see the fresh filesystem before we mount it
-    gucc::utils::settle_devices();
-    return {};
-}
-
 // "skip" keeps whatever filesystem is already on the partition
 constexpr auto fstype_or_unknown(std::string_view fstype) noexcept -> std::string {
     return fstype == "skip"sv ? "unknown"s : std::string{fstype};
@@ -208,31 +189,31 @@ auto default_partition_schema(std::string_view device, InstallContext::SystemMod
     return gucc::disk::generate_partition_schema_from_config(device, config, mode == InstallContext::SystemMode::UEFI);
 }
 
-auto auto_partition(std::string_view device, InstallContext::SystemMode mode,
-    gucc::bootloader::BootloaderType bootloader, gucc::fs::FilesystemType root_fs) noexcept
-    -> std::expected<std::vector<gucc::fs::Partition>, std::string> {
-    spdlog::info("Running automatic partitioning");
+// auto auto_partition(std::string_view device, InstallContext::SystemMode mode,
+//     gucc::bootloader::BootloaderType bootloader, gucc::fs::FilesystemType root_fs) noexcept
+//     -> std::expected<std::vector<gucc::fs::Partition>, std::string> {
+//     spdlog::info("Running automatic partitioning");
+//
+//     auto partitions = default_partition_schema(device, mode, bootloader, root_fs, gucc::disk::is_device_ssd(device));
+//     if (!partitions) {
+//         return std::unexpected(fmt::format(FMT_COMPILE("failed to generate default partition schema: {}"), partitions.error()));
+//     }
+//
+//     const bool is_system_efi = (mode == InstallContext::SystemMode::UEFI);
+//     if (auto res = lift(gucc::disk::make_clean_partschema(device, *partitions, is_system_efi), "failed to perform automatic partitioning"); !res) {
+//         return std::unexpected(std::move(res.error()));
+//     }
+//
+//     return partitions;
+// }
 
-    auto partitions = default_partition_schema(device, mode, bootloader, root_fs, gucc::disk::is_device_ssd(device));
-    if (!partitions) {
-        return std::unexpected(fmt::format(FMT_COMPILE("failed to generate default partition schema: {}"), partitions.error()));
-    }
-
-    const bool is_system_efi = (mode == InstallContext::SystemMode::UEFI);
-    if (auto res = lift(gucc::disk::make_clean_partschema(device, *partitions, is_system_efi), "failed to perform automatic partitioning"); !res) {
-        return std::unexpected(std::move(res.error()));
-    }
-
-    return partitions;
-}
-
-auto secure_wipe(std::string_view device) noexcept
-    -> std::expected<void, std::string> {
-    if (auto res = lift(gucc::pacman::ensure_installed("wipe"sv)); !res) {
-        return res;
-    }
-    return lift(gucc::disk::secure_wipe(device));
-}
+// auto secure_wipe(std::string_view device) noexcept
+//     -> std::expected<void, std::string> {
+//     if (auto res = lift(gucc::pacman::ensure_installed("wipe"sv)); !res) {
+//         return res;
+//     }
+//     return lift(gucc::disk::secure_wipe(device));
+// }
 
 auto default_zfs_datasets(std::string_view zpool_name) noexcept
     -> std::vector<gucc::fs::ZfsDataset> {
@@ -298,13 +279,8 @@ auto zfs_create_zpool(std::string_view partition,
 }
 
 auto apply_zfs_root(const gucc::fs::ZfsSetupConfig& zfs_setup,
-    std::string_view root_device, std::string_view mountpoint) noexcept
+    std::string_view /*root_device*/, std::string_view mountpoint) noexcept
     -> std::expected<void, std::string> {
-    const auto& vdev = resolve_zfs_vdev(root_device);
-    if (auto res = lift(gucc::fs::zfs_create_with_config(vdev, zfs_setup)); !res) {
-        return res;
-    }
-
     // catch up exported pool before re-import
     gucc::utils::settle_devices();
 
@@ -340,9 +316,6 @@ auto apply_additional_partitions(const std::vector<AdditionalPartSelection>& add
     std::int32_t lvm_sep_boot{};
 
     for (const auto& part_select : additional) {
-        if (auto res = format_if_requested(part_select); !res) {
-            return std::unexpected(std::move(res.error()));
-        }
 
         const auto mount_res = mount_partition(part_select.device, mountpoint, part_select.mountpoint, part_select.mount_opts);
         if (!mount_res) {
@@ -607,9 +580,6 @@ auto apply_root_partition(const RootPartitionSelection& selection,
         return RootPartitionResult{};
     }
 
-    if (auto res = format_if_requested(selection); !res) {
-        return std::unexpected(fmt::format(FMT_COMPILE("root partition: {}"), res.error()));
-    }
 
     auto mount_res = mount_partition(selection.device, mountpoint, "/"sv, selection.mount_opts, selection.fstype);
     if (!mount_res) {

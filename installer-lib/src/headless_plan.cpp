@@ -49,33 +49,15 @@ struct NumberedPartition final {
             errors.push_back(fmt::format(FMT_COMPILE("partition '{}': name does not end in a partition number"), part.name));
             continue;
         }
-        const auto& expected = gucc::disk::insert_partition_number(device, number);
-        if (expected != part.name) {
-            errors.push_back(fmt::format(FMT_COMPILE("partition '{}' is not partition {} of device '{}' (that would be '{}')"),
-                part.name, number, device, expected));
+        // insert_partition_number does not know the names of loop devices (loop0p5)
+        if (!part.name.starts_with(device)) {
+            errors.push_back(fmt::format(FMT_COMPILE("partition '{}' is not on device '{}'"), part.name, device));
             continue;
         }
         numbered.push_back(NumberedPartition{.number = number, .config = &part});
     }
 
     return numbered;
-}
-
-void validate_contiguous_numbering(const std::vector<NumberedPartition>& sorted,
-    std::vector<std::string>& errors) noexcept {
-    for (const auto& [index, entry] : sorted | std::ranges::views::enumerate) {
-        const auto expected = static_cast<std::uint32_t>(index) + 1U;
-        if (entry.number == expected) {
-            continue;
-        }
-        if (index > 0 && gucc::utils::index_viewable_range(sorted, index - 1)->number == entry.number) {
-            errors.push_back(fmt::format(FMT_COMPILE("partition '{}': number {} is declared twice"),
-                entry.config->name, entry.number));
-        } else {
-            errors.push_back(fmt::format(FMT_COMPILE("partition '{}': partition numbers must run 1..{} without gaps, expected number {} here"),
-                entry.config->name, sorted.size(), expected));
-        }
-    }
 }
 
 [[nodiscard]] auto to_gucc_partition(const InstallerConfig& cfg, const PartitionConfig& part, bool is_ssd) noexcept
@@ -171,7 +153,6 @@ auto headless_strategy_from_config(const InstallerConfig& cfg, bool is_efi) noex
     } else {
         auto numbered = number_partitions(cfg.partitions, device, errors);
         std::ranges::sort(numbered, {}, &NumberedPartition::number);
-        validate_contiguous_numbering(numbered, errors);
         validate_layout(cfg, numbered, is_efi, errors);
 
         converted_parts = numbered
@@ -227,12 +208,24 @@ auto headless_strategy_from_config(const InstallerConfig& cfg, bool is_efi) noex
         return std::unexpected(std::move(errors));
     }
 
-    return PartitionStrategy{partition_strategy::CreateLayout{
-        .device           = device,
-        .partitions       = std::move(converted_parts),
-        .btrfs_subvolumes = std::move(btrfs_subvolumes),
-        .zfs_setup        = std::move(zfs_setup),
-        .luks_passphrase  = cfg.luks_passphrase,
+    if (cfg.partitions.empty()) {
+        return std::unexpected(std::vector{"this build only installs onto partitions that already exist and are formatted"s});
+    }
+
+    // mount what is there: no partition table is written and nothing is formatted
+    auto selections = mount_selections_from_schema(converted_parts, btrfs_subvolumes, is_efi);
+    if (!selections) {
+        return std::unexpected(std::vector{std::move(selections).error()});
+    }
+    if (selections->swap.type != SwapSelection::Type::None || !selections->additional.empty()) {
+        return std::unexpected(std::vector{"this build only takes a root and an EFI system partition"s});
+    }
+    selections->root.format_requested = false;
+    selections->esp.format_requested  = false;
+    return PartitionStrategy{partition_strategy::ApplyLayout{
+        .selections      = *std::move(selections),
+        .zfs_setup       = std::move(zfs_setup),
+        .luks_passphrase = cfg.luks_passphrase,
     }};
 }
 

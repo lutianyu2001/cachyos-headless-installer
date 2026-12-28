@@ -86,19 +86,12 @@ namespace partition_strategy {
     /// Partitions are already formatted and mounted by the caller.
     struct UseExisting final { };
 
-    /// Partitions already exist. Formats and mounts
-    /// without touching partition table.
+    /// Partitions already exist and are formatted. Only opens and mounts them.
     struct ApplyLayout final {
         MountSelections selections;
-    };
-
-    /// Create @p partitions on @p device, then format and mount them.
-    /// @warning erases the partition table on @p device.
-    struct CreateLayout final {
-        std::string device;
-        std::vector<gucc::fs::Partition> partitions;
-        std::vector<gucc::fs::BtrfsSubvolume> btrfs_subvolumes;
+        /// the ZFS pool on the root partition, which is imported
         std::optional<gucc::fs::ZfsSetupConfig> zfs_setup;
+        /// opens the LUKS container on the root partition
         std::optional<std::string> luks_passphrase;
     };
 
@@ -106,8 +99,7 @@ namespace partition_strategy {
 
 using PartitionStrategy = std::variant<
     partition_strategy::UseExisting,
-    partition_strategy::ApplyLayout,
-    partition_strategy::CreateLayout>;
+    partition_strategy::ApplyLayout>;
 
 /// Crypto/LUKS/LVM state detected from the system.
 struct CryptoState {
