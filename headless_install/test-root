@@ -1,0 +1,105 @@
+#!/bin/sh
+# Opens the root file system of the CachyOS installed on the test disk, whatever it is (a file system, an encrypted
+# one, a ZFS pool), and adds or removes the service that reports the started system's state to the serial port.
+# Called by `boot-test-disk`, in the container that has the tools for every file system:
+#   test-root add|remove <ROOT_PARTITION>
+# The settings of the install are read from `/test/test.conf`; with `/test/menu-entry`, the boot menu also gets the
+# entry another system's boot menu has for this CachyOS.
+set -eu
+action=$1
+part=$2
+ROOT_FILE_SYSTEM=btrfs ENCRYPT_ROOT=no ENCRYPTION_PASSPHRASE=''
+# shellcheck disable=SC1091
+. /test/test.conf
+mnt=/mnt
+close() {
+  ! mountpoint -q "$mnt" || umount -R "$mnt"
+  if [ "$ROOT_FILE_SYSTEM" = zfs ]; then
+    ! zpool list zpcachyos > /dev/null 2>&1 || zpool export zpcachyos
+  elif [ -e /dev/mapper/testroot ]; then
+    cryptsetup close testroot
+  fi
+}
+trap close EXIT
+if [ "$ROOT_FILE_SYSTEM" = zfs ]; then
+  zpool import -f -N -R "$mnt" -d "$part" zpcachyos
+  [ "$ENCRYPT_ROOT" = no ] || printf '%s\n' "$ENCRYPTION_PASSPHRASE" | zfs load-key zpcachyos
+  zfs mount zpcachyos/ROOT/cos/root
+else
+  dev=$part
+  if [ "$ENCRYPT_ROOT" = yes ]; then
+    printf '%s\n' "$ENCRYPTION_PASSPHRASE" | cryptsetup open "$part" testroot
+    dev=/dev/mapper/testroot
+  fi
+  case $ROOT_FILE_SYSTEM in btrfs) mount -o subvol=@ "$dev" "$mnt" ;; *) mount "$dev" "$mnt" ;; esac
+fi
+unit=$mnt/etc/systemd/system/test-report.service
+wanted=$mnt/etc/systemd/system/multi-user.target.wants/test-report.service
+if [ "$action" = remove ]; then
+  rm -f "$mnt/test-report" "$mnt/boot/grub/custom.cfg" "$unit" "$wanted"
+  exit 0
+fi
+cat > "$mnt/test-report" <<'REPORT'
+#!/bin/sh
+exec > /dev/ttyS0 2>&1
+sleep 25
+echo REPORT-BEGIN
+uname -r
+for dir in / /home /swap /boot /boot/efi /var/tmp /var/log; do
+  findmnt -rno TARGET,SOURCE,FSTYPE,OPTIONS "$dir" | cut -c1-130
+done
+lsblk -o NAME,FSTYPE,MOUNTPOINTS
+esp=$(findmnt -t vfat -rno TARGET | head -n 1)
+df -m "$esp" | tail -n 1
+find "$esp" -maxdepth 3 | sort | head -n 70
+stat -c '%a %n' /var/tmp /root
+swapon --noheadings --show=NAME,SIZE
+cat /home/tester/marker
+cat /proc/cmdline
+getent passwd tester; id tester
+if [ "$(getent shadow root | cut -d : -f 2)" = "$(getent shadow tester | cut -d : -f 2)" ]; then
+  echo "root: the user's password"
+else
+  echo "root: a password of its own"
+fi
+grep -s -A 2 '^\[Autologin\]' /etc/plasmalogin.conf /etc/sddm.conf /etc/sddm.conf.d/*
+grep -s '^autologin' /etc/lightdm/lightdm.conf
+loginctl list-sessions --no-legend | grep -q ' tester .*seat0' && echo LOGGED-IN
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d ' ' -f 2
+ls /etc/ssh | grep -c '^ssh_host_'; sshd -t && echo sshd-config-ok
+pacman -Q cachy-update firefox-i18n-zh-cn cups fcitx5 neovim 2>&1
+loaders='grub|os-prober|cachyos-grub-theme|refind|limine|systemd-boot-manager|snapper|btrfs-assistant'
+logins='sddm|ly|lightdm|plasma-login-manager|bspwm|openbox|mangowm|cachyos-mango'
+pacman -Qq | grep -E "^($loaders|zfs-utils|linux-cachyos|cryptsetup|$logins)" | grep -v headers | paste -sd ' ' -
+hostname; cat /etc/locale.conf /etc/vconsole.conf
+grep -s Option /etc/X11/xorg.conf.d/00-keyboard.conf
+grep -v '^#' /etc/fstab | grep .
+grep -sv '^#' /etc/crypttab | grep .
+grep -sE '^GRUB_(DISTRIBUTOR|TOP_LEVEL|CMDLINE_LINUX_DEFAULT|ENABLE_CRYPTODISK)' /etc/default/grub
+grep -s . /etc/kernel/cmdline /boot/refind_linux.conf /boot/loader/loader.conf
+grep -s '^LINUX_OPTIONS\|^DEFAULT_ENTRY' /etc/sdboot-manage.conf
+grep -sv '^#' /etc/default/limine | grep .
+grep -sE '^(default_entry|timeout|/|  *//)' /boot/limine.conf | head -n 20
+zpool status -x 2> /dev/null; zfs list -o name,mountpoint,encryption 2> /dev/null
+ls /usr/share/wayland-sessions /usr/share/xsessions 2> /dev/null
+systemctl is-system-running
+systemctl --failed --no-legend --plain
+systemctl is-active display-manager ly@tty2 NetworkManager cups.socket
+grep -s '^auto_login_\(user\|session\) ' /etc/ly/config.ini
+ufw status | head -n 1
+pacman -Qq | grep fish
+journalctl -b -p err --no-pager -o cat | sort | uniq -c | sort -rn | head -n 15
+echo REPORT-END
+REPORT
+chmod +x "$mnt/test-report"
+printf '[Unit]\nAfter=multi-user.target graphical.target\n[Service]\nType=exec\nExecStart=/test-report\n' > "$unit"
+mkdir -p "$(dirname "$wanted")"
+ln -sf ../test-report.service "$wanted"
+if [ -e /test/menu-entry ]; then
+  uuid=$(blkid -p -s UUID -o value "$part")
+  {
+    sed -E -e '1,/^exec tail/d' -e "s/^menuentry '[^']*'/menuentry 'From another system'/" \
+      -e "s/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/$uuid/g" /test/menu-entry
+    echo "set default='From another system'"
+  } > "$mnt/boot/grub/custom.cfg"
+fi

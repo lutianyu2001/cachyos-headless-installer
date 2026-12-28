@@ -1,0 +1,82 @@
+#!/bin/sh
+# Starts the CachyOS installed on the test disk in a virtual machine and shows its state: what is mounted, what the
+# boot loader was given, which services failed. Types the passphrase of an encrypted disk when the machine starts, then
+# logs in on the login screen with the test password, unless the user is logged in already. Writes `unlock.ppm`
+# (before the passphrase), `login.ppm` and `desktop.ppm` beside the image.
+#   sudo ./boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS> [<MENU_ENTRY>]
+# It starts through CachyOS's own boot loader, or, given `<MENU_ENTRY>` (for GRUB), through the menu entry in that file:
+# the one another system's boot menu has for this CachyOS (a file of `/etc/grub.d`), with the test disk's UUID put in.
+# The report service and the menu entry it adds to the test disk are removed again. Reads the settings of the install
+# from `<DIR>/test.conf`, and needs the container image that `install-cachyos` builds.
+set -eu
+dir=$1
+entry=${4:-}
+here=$(cd "$(dirname "$0")" && pwd)
+BOOT_LOADER=grub ROOT_FILE_SYSTEM=btrfs ENCRYPT_ROOT=no ENCRYPTION_PASSPHRASE=''
+# shellcheck disable=SC1091
+. "$dir/test.conf"
+loop=$(losetup -nO NAME -j "$dir/disk.img" | head -n 1)
+rm -f "$dir/menu-entry"
+[ -z "$entry" ] || cp "$entry" "$dir/menu-entry"
+# Opening a ZFS pool or an encrypted partition loads a kernel module, which goes again at the end unless it was
+# there before.
+module=''
+if [ "$ROOT_FILE_SYSTEM" = zfs ]; then module=zfs; elif [ "$ENCRYPT_ROOT" = yes ]; then module=dm_crypt; fi
+[ -z "$module" ] || [ -d "/sys/module/$module" ] || trap 'modprobe -r "$module" 2> /dev/null || true' EXIT
+# add or remove the report, in the container that can open every file system
+change() {
+  set -- "$1" --device "${loop}p5"
+  if [ "$ROOT_FILE_SYSTEM" = zfs ]; then
+    set -- "$@" --device /dev/zfs
+  elif [ "$ENCRYPT_ROOT" = yes ]; then
+    set -- "$@" --device /dev/mapper/control --cap-add MKNOD -e DM_DISABLE_UDEV=1 \
+      --device-cgroup-rule "b $(awk '$2 == "device-mapper" {print $1}' /proc/devices):* rwm"
+  fi
+  action=$1
+  shift
+  podman run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+    --security-opt unmask=ALL "$@" -v "$here:/work:ro" -v "$dir:/test:ro" localhost/cachyos-headless-installer \
+    /work/test-root "$action" "${loop}p5" < /dev/null
+}
+change add
+# its cache would not see what the machine writes
+losetup -d "$loop"
+cp "$3" "$dir/vars.fd"
+rm -f "$dir/serial.log" "$dir/monitor"
+qemu-system-x86_64 -name cachyos-headless-installer-test -enable-kvm -cpu host -smp 4 -m 4G -machine q35 \
+  -drive if=pflash,format=raw,readonly=on,file="$2" -drive if=pflash,format=raw,file="$dir/vars.fd" \
+  -drive if=none,id=disk,format=raw,file="$dir/disk.img",cache=writeback -device nvme,serial=test,drive=disk \
+  -device virtio-vga -display none -nic user -serial "file:$dir/serial.log" \
+  -monitor "unix:$dir/monitor,server,nowait" &
+vm=$!
+monitor() { printf '%s\n' "$1" | timeout 3 nc -U "$dir/monitor" > /dev/null || true; }
+type_text() {
+  for key in $(printf '%s' "$1" | sed 's/./& /g'); do monitor "sendkey $key"; done
+  monitor "sendkey ret"
+}
+if [ "$ENCRYPT_ROOT" = yes ]; then
+  # GRUB asks before its menu; the others start the kernel, which asks
+  case $BOOT_LOADER in grub) sleep 20 ;; *) sleep 60 ;; esac
+  monitor "screendump $dir/unlock.ppm"
+  type_text "$ENCRYPTION_PASSPHRASE"
+fi
+tries=0
+until grep -q REPORT-END "$dir/serial.log" 2> /dev/null; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 120 ] || ! kill -0 "$vm" 2> /dev/null; then echo "no report from the system" >&2; break; fi
+  sleep 2
+done
+monitor "screendump $dir/login.ppm"
+grep -q LOGGED-IN "$dir/serial.log" || type_text test
+sleep 25
+monitor "screendump $dir/desktop.ppm"
+monitor system_powerdown
+tries=0
+while kill -0 "$vm" 2> /dev/null && [ "$tries" -lt 30 ]; do tries=$((tries + 1)); sleep 1; done
+kill "$vm" 2> /dev/null || true
+wait "$vm" 2> /dev/null || true
+loop=$(losetup -fP --show "$dir/disk.img")
+udevadm settle
+change remove
+rm -f "$dir/vars.fd" "$dir/menu-entry"
+tr -d '\r' < "$dir/serial.log" | sed -n '/REPORT-BEGIN/,/REPORT-END/p'

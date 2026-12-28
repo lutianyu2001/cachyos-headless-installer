@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Starts a live system (the ISO of Linux Mint or CachyOS) in a virtual machine with the test disk, and installs
+CachyOS from it the way a person would: mounts the partition the scripts are on, runs install-cachyos, types the
+password (test), the passphrase of an encrypted disk (testtest) and answers yes. BOOT_ENTRY=first in the environment
+asks for that setting in place of last.
+
+  sudo ./make-test-disk <DIR>
+  sudo ./test-live <DIR> <ISO> <OVMF_CODE> <OVMF_VARS>
+  sudo ./boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS>     then shows that what was installed starts
+
+What the live system prints goes to <DIR>/live.log. Its exit status is that of install-cachyos.
+"""
+import os, re, shutil, socket, subprocess, sys, tempfile, time
+
+directory, iso, code, variables = sys.argv[1:]
+MEMORY = os.environ.get("MEMORY", "10G")
+LIVE = {  # what the ISO holds: kernel, initial ramdisk, parameters, user
+    "casper/vmlinuz": ("casper/initrd*", "boot=casper username=mint hostname=mint", "mint"),
+    "arch/boot/x86_64/vmlinuz-linux-cachyos-lts": (
+        "arch/boot/x86_64/initramfs-linux-cachyos-lts.img",
+        "archisobasedir=arch cow_spacesize=10G copytoram=auto archisosearchuuid={uuid}", "liveuser"),
+}
+
+
+def run(*command, **options):
+    return subprocess.run(command, check=True, text=True, capture_output=True, **options).stdout.strip()
+
+
+work = tempfile.mkdtemp()
+image = f"{directory}/disk.img"
+for loop in run("losetup", "-nO", "NAME", "-j", image).split():
+    run("losetup", "-d", loop)
+os.mkdir(f"{work}/iso")
+run("mount", "-o", "loop,ro", iso, f"{work}/iso")
+try:
+    kernel = next(k for k in LIVE if os.path.exists(f"{work}/iso/{k}"))
+    ramdisk, parameters, user = LIVE[kernel]
+    shutil.copy(f"{work}/iso/{kernel}", f"{work}/kernel")
+    shutil.copy(run("sh", "-c", f"ls {work}/iso/{ramdisk} | head -n 1"), f"{work}/ramdisk")
+finally:
+    run("umount", f"{work}/iso")
+parameters = parameters.format(uuid=run("blkid", "-s", "UUID", "-o", "value", iso))
+shutil.copy(variables, f"{work}/vars.fd")
+
+machine = subprocess.Popen([
+    "qemu-system-x86_64", "-name", "cachyos-headless-installer-live", "-enable-kvm", "-cpu", "host", "-smp", "8",
+    "-m", MEMORY, "-machine", "q35", "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
+    "-drive", f"if=pflash,format=raw,file={work}/vars.fd",
+    "-drive", f"if=none,id=disk,format=raw,file={image}", "-device", "nvme,serial=test,drive=disk",
+    "-cdrom", iso, "-kernel", f"{work}/kernel", "-initrd", f"{work}/ramdisk",
+    "-append", f"{parameters} console=tty0 console=ttyS0,115200", "-device", "virtio-vga", "-display", "none",
+    "-nic", "user", "-serial", f"unix:{work}/serial,server,nowait"])
+log = open(f"{directory}/live.log", "wb", buffering=0)
+seen = b""
+
+
+def expect(pattern, seconds, required=True):
+    """Reads until the pattern shows up in what has not been matched yet. Not required: None when it does not."""
+    global seen
+    end = time.time() + seconds
+    while not (found := re.search(pattern, seen)):
+        if machine.poll() is not None or (time.time() > end and required):
+            sys.exit(f"the live system did not show {pattern!r}, see {directory}/live.log")
+        if time.time() > end:
+            return None
+        try:
+            data = serial.recv(65536)
+        except TimeoutError:
+            continue
+        log.write(data)
+        seen += data
+    seen = seen[found.end():]
+    return found
+
+
+def say(text):
+    serial.sendall(text.encode() + b"\n")
+
+
+status = 1
+try:
+    while not os.path.exists(f"{work}/serial"):
+        time.sleep(0.2)
+    serial = socket.socket(socket.AF_UNIX)
+    serial.connect(f"{work}/serial")
+    serial.settimeout(1)
+    # Once the live system is up it shows a login prompt, or a shell when it logs in by itself: answer the prompt,
+    # and ask until a shell answers.
+    expect(rb"login: ?$|Reached target .*Graphical Interface", 300)
+    end = time.time() + 180
+    while True:
+        found = expect(rb"SHELL2|login: ?$|assword: ?$", 6, required=False)
+        if found and found[0] == b"SHELL2":
+            break
+        if time.time() > end:
+            sys.exit(f"no shell on the live system, see {directory}/live.log")
+        if found and b"login" in found[0]:
+            say(user)
+        elif found:
+            say("")
+        else:
+            say("echo SHEL''L$((1 + 1))")
+    time.sleep(2)
+    say("exec sudo sh")
+    time.sleep(2)
+    say("stty -echo; PS1=; echo READ''Y")
+    expect(rb"READY", 30)
+    say("until getent hosts github.com > /dev/null; do sleep 1; done; echo ONLIN''E")
+    expect(rb"ONLINE", 120)
+    tool = "/mnt/tester/cachyos-headless-installer/headless_install"
+    say("mount -o subvol=@home UUID=22222222-2222-4222-8222-222222222204 /mnt")
+    if os.environ.get("BOOT_ENTRY"):
+        say(f"sed -i 's/^BOOT_ENTRY=.*/BOOT_ENTRY={os.environ['BOOT_ENTRY']}/' {tool}/test.conf")
+    say(f"efibootmgr; {tool}/install-cachyos {tool}/test.conf; echo STATU''S=$?")
+    secret = "test"
+    while True:
+        seen_now = expect(rb"Password for [^:]*: |Passphrase [^:]*: |Again: |Type .yes. to go on: |STATUS=(\d+)", 3000)
+        if seen_now[1]:
+            status = int(seen_now[1])
+            break
+        if b"Pass" in seen_now[0]:
+            secret = "testtest" if b"Passphrase" in seen_now[0] else "test"
+        say("yes" if b"yes" in seen_now[0] else secret)
+    left = "ls -d /run/cachyos-headless-installer.*; findmnt -rn | grep cachyos-headless-installer"
+    say(f"efibootmgr; free -m; {left}; sync; echo EN''D")
+    expect(rb"END", 60)
+    say("systemctl poweroff")
+    machine.wait(90)
+except subprocess.TimeoutExpired:
+    pass
+finally:
+    machine.kill()
+    machine.wait()
+    shutil.rmtree(work)
+    run("losetup", "-fP", image)
+sys.exit(status)
