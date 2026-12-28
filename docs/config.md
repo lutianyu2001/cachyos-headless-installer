@@ -1,9 +1,13 @@
-# Configuring CachyOS TUI Installer
+# Configuring the CachyOS Installer
 
 ## Quick Start
 
-1. Write a config file (see the minimal template below, or copy one from `examples/`).
-2. Run the installer as root, pointing it at your config.
+1. Create and format the partitions to install onto: the installer mounts them, and never partitions or formats.
+2. Write a config file (see the minimal template below, or copy one from `examples/`).
+3. Run the installer as root, pointing it at your config.
+
+`headless_install/install-cachyos` does all three from a short settings file, and formats only the one partition
+it is given (see the README).
 
 **Minimal headless config.** You only need to set the machine-specific fields
 and the credentials; everything else has a default (see
@@ -37,14 +41,14 @@ sudo cachyos-installer --config /path/to/settings.json
 ```
 
 - **`--config <path>`** read the config from `<path>`. Default: `./settings.json`
-  (the current directory). A config with `"headless_mode": true` installs
-  unattended; otherwise the interactive TUI starts.
+  (the current directory). The install is unattended: it does what the config
+  says and asks nothing. Only a config without `"headless_mode": true` is asked
+  about, once, before the install starts.
 - **`--dry-run`** log commands instead of running them (debug builds only).
 - **`--version`** print the version and exit.
 - **`--help`** show usage and exit.
 
-With no `--config` and no `settings.json` in the current directory, the
-interactive TUI starts (choose Simple or Advanced with `menus`/`install_type`).
+A config that is missing or empty is an error.
 
 Unknown or misspelled keys are **rejected** with an error naming the offending
 key, and enumerated values (`bootloader`, `fs_name`, `hw_clock`) are validated.
@@ -53,17 +57,17 @@ key, and enumerated values (`bootloader`, `fs_name`, `hw_clock`) are validated.
 
 | Option | Type | Default | Required (Headless) | Description |
 |--------|------|---------|---------------------|-------------|
-| `menus` | int | `2` | Yes* | Install type: 1=Simple, 2=Advanced (alias: `install_type`) |
+| `menus` | int | `2` | Yes* | Read and checked, without effect (alias: `install_type`) |
 | `install_type` | string | - | Yes* | `"simple"`/`"advanced"` friendlier alias for `menus` |
-| `headless_mode` | bool | `false` | - | Unattended installation mode |
-| `device` | string | - | Yes | Target device (e.g., `/dev/nvme0n1`) |
+| `headless_mode` | bool | `false` | - | `true`: install without asking whether to go on |
+| `device` | string | - | Yes | The disk the partitions are on (e.g., `/dev/nvme0n1`) |
 | `fs_name` | string | - | Yes | Root filesystem: ext4/btrfs/xfs/f2fs/zfs |
-| `partitions` | array | - | Yes'1 | Partition layout (see below) |
+| `partitions` | array | - | Yes | The existing partitions to install onto (see below) |
 | `subvolumes` | string/array | `"default"` | - | Btrfs subvolume layout (see below) |
 | `mount_opts` | string | auto | - | Custom mount options |
-| `allow_auto_partition` | bool | `false` | - | **Erase `device` and auto-partition** when `partitions` is empty |
-| `encrypt_swap` | bool | `false` | - | Encrypt the swap partition |
-| `luks_passphrase` | string | - | - | LUKS2-encrypt the root partition |
+| `allow_auto_partition` | bool | `false` | - | Without effect: a config with no `partitions` is refused |
+| `encrypt_swap` | bool | `false` | - | Without effect: a swap partition is refused |
+| `luks_passphrase` | string | - | - | Opens the root partition, which is a LUKS2 container already |
 | `hostcache` | bool | `true` | - | Reuse the live env's package cache |
 | `hostname` | string | `cachyos` | - | Machine hostname |
 | `locale` | string | `en_US.UTF-8` | - | System locale |
@@ -94,14 +98,13 @@ key, and enumerated values (`bootloader`, `fs_name`, `hw_clock`) are validated.
 | `net_profiles_path` | string | - | - | User net-profiles overlay (URL or `file://` path) |
 
 \* Exactly one of `menus` / `install_type` is required.
-'1 Not required when `allow_auto_partition` is `true`.
 '2 Not required (and must be empty) when `server_profile` is set.
 
 ### Headless defaults
 
 In `headless_mode`, any field you leave out that has a listed default is filled
 in with that default. A headless config therefore has to provide only `device`,
-`fs_name`, `partitions` (unless `allow_auto_partition` is set), `user_name`,
+`fs_name`, `partitions`, `user_name`,
 `user_pass`, and `root_pass`. A desktop install also needs `desktop`; a server
 install needs `server_profile` and `ssh_authorized_keys` instead.
 
@@ -111,13 +114,7 @@ install needs `server_profile` and `ssh_authorized_keys` instead.
 
 ### `menus`
 
-Sets the installation type.
-
-| Value | Meaning |
-|-------|---------|
-| `1` | Simple Install (automated) |
-| `2` | Advanced Install (manual) |
-| other | User chooses at runtime |
+Read and checked, and changes nothing: either value installs the same way.
 
 **Default:** `2`
 
@@ -131,7 +128,8 @@ Sets the installation type.
 
 ### `headless_mode`
 
-Enable unattended installation. When `true`, all required fields must be present.
+The install is always unattended, and all required fields must be present. With `true` it starts at once; without
+it, the installer first asks on the terminal whether to go on, and installs the same way on a yes.
 
 **Default:** `false`
 
@@ -225,7 +223,8 @@ SSH and the profile's own services reachable.
 
 ### `device`
 
-Target device for installation. **Warning:** This device will be wiped!
+The disk that holds the partitions to install onto. Its partition table and its other partitions are left as they
+are.
 
 **Required in HEADLESS mode.**
 
@@ -235,14 +234,16 @@ Target device for installation. **Warning:** This device will be wiped!
 
 ### `partitions`
 
-Partition layout array. Each partition requires:
+The partitions to install onto: the root partition and the EFI system partition, and no other. They exist and are
+formatted already, with the file system the config names; the installer opens and mounts them, and creates, resizes
+and formats nothing. A ZFS pool and a LUKS2 container are opened, not created. Each partition requires:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `name` | string | Yes | Device path (e.g., `/dev/sda1`) |
+| `name` | string | Yes | Device path (e.g., `/dev/sda1`), on `device` |
 | `mountpoint` | string | Yes | Mount point (e.g., `/`, `/boot`) |
-| `size` | string | Yes | Size (e.g., `512M`, `100G`). Use `100%` to fill the rest of the disk |
-| `type` | string | Yes | `root`, `boot`, or `additional` |
+| `size` | string | Yes | Read and not used (e.g., `512M`, `100%`) |
+| `type` | string | Yes | `root` or `boot` |
 | `fs_name` | string | Required for non-root | Filesystem type |
 
 > **Note:** Root partitions inherit `fs_name` from the global setting if not specified.
@@ -316,7 +317,7 @@ Each subvolume object requires:
 
 Machine hostname (written to `/etc/hostname`).
 
-**Required in HEADLESS mode.** Default in interactive: `"cachyos"`
+**Required.**
 
 ```json
 "hostname": "mycomputer"
@@ -326,7 +327,7 @@ Machine hostname (written to `/etc/hostname`).
 
 System locale. Must be valid from `/etc/locale.gen`.
 
-**Required in HEADLESS mode.** Default in interactive: `"en_US"`
+**Required.**
 
 ```json
 "locale": "de_DE"
@@ -336,7 +337,7 @@ System locale. Must be valid from `/etc/locale.gen`.
 
 Keyboard layout for X11/Wayland.
 
-**Required in HEADLESS mode.** Default in interactive: `"us"`
+**Required.**
 
 ```json
 "xkbmap": "de"
