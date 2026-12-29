@@ -103,6 +103,21 @@ if(COS_BUILD_STATIC)
   set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static-libgcc -static-libstdc++")# -static")
 endif()
 
+# One binary that needs no library of the system it runs on: curl is built along as a static library, with only
+# what the installer uses of it (HTTPS, no cookies, so no public suffix list), and the static OpenSSL of the
+# system that builds is linked in.
+if(COS_BUILD_STATIC)
+  set(CPR_USE_SYSTEM_CURL OFF CACHE INTERNAL "" FORCE)
+  set(CPR_CURL_USE_LIBPSL OFF CACHE INTERNAL "" FORCE)
+  set(CPR_ENABLE_CURL_HTTP_ONLY ON CACHE INTERNAL "" FORCE)
+  set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
+  set(OPENSSL_USE_STATIC_LIBS TRUE)
+  foreach(unused USE_LIBIDN2 CURL_BROTLI CURL_ZSTD USE_NGHTTP2 CURL_USE_LIBSSH2)
+    set(${unused} OFF CACHE INTERNAL "" FORCE)
+  endforeach()
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static")
+endif()
+
 # Enables STL container checker if not building a release.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   add_definitions(-D_GLIBCXX_ASSERTIONS)
