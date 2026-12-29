@@ -1,42 +1,29 @@
 # cachyos-headless-installer
 
-Installs a clean CachyOS onto one existing partition, unattended, from a running Linux system or a live one. It is
-one program: CachyOS's command-line installer without its menus and its disk partitioning, told what to install by
-a short settings file.
+<p align="right">
+    <strong>English</strong> | <a href="./README/README_CN.md">中文</a>
+</p>
 
-Only the partition you name is formatted. The partition table, the other partitions and the other systems' boot
-files stay as they are, which each install checks. So does what the computer starts by default, unless you ask
-otherwise.
+[![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
-## Requirements
+A utility that installs a clean CachyOS onto one existing partition, unattended, from a running Linux system or a
+live one.
 
-* An x86_64 computer started in UEFI mode, whose disk has an EFI system partition and a partition to install onto.
-* A Linux system running on it, installed or live, with `lsblk`, `findmnt`, `blkid`, `sfdisk`, `efibootmgr`,
-  `mount` and `tar`.
-* A network connection.
+## Table of Contents
 
-Anywhere but on CachyOS's own live system, the install downloads CachyOS's root file system (437 MB) and unpacks it
-into `/var/tmp`, on a live system into memory. It takes 1.3 GB there and is removed when the install ends.
-
-## Installation
-
-Building the program needs `podman` or Docker:
-
-```sh
-git clone https://github.com/lutianyu2001/cachyos-headless-installer.git
-podman build --output <DIR> cachyos-headless-installer
-```
-
-This leaves `cachyos-headless-installer` in `<DIR>`: one file, which runs on any x86_64 Linux system. With Docker:
-`docker build -f cachyos-headless-installer/Containerfile --output <DIR> cachyos-headless-installer`.
-
-## Usage
-
-Copy [`examples/settings.toml`](examples/settings.toml), which explains each setting, and put in your values. Then:
+- [Features](#features)
+- [Prerequisites](#prerequisites)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Settings](#settings)
+- [Testing](#testing)
+- [Compatibility](#compatibility)
+- [Credits](#credits)
+- [Disclaimer](#disclaimer)
+- [License](#license)
 
 ```sh
-sudo ./cachyos-headless-installer --check <SETTINGS>    # shows what would be done, changes nothing
-sudo ./cachyos-headless-installer <SETTINGS>
+sudo ./cachyos-headless-installer --check <SETTINGS>
 ```
 
 ```text
@@ -51,12 +38,77 @@ sudo ./cachyos-headless-installer <SETTINGS>
   -> SSH host keys: the 3 given
 ```
 
-The install asks for what `<SETTINGS>` leaves out, shows this plan and asks whether to go on. It then names the
-partition it is about to format and asks once more. After that it needs nobody. `--yes` installs without the two
-questions.
+## Features
+
+- Formats only the partition you name
+- Leaves the partition table, the other partitions and the other systems' boot files as they are, and checks it
+- One static program for any x86_64 Linux system, installed or live
+- Asks everything before it starts, or nothing with `--yes`
+- GRUB, systemd-boot, rEFInd or Limine
+- btrfs, XFS, ext4, F2FS or ZFS, encrypted or not
+- Any desktop of CachyOS's installer, or none
+
+## Prerequisites
+
+- An x86_64 computer started in UEFI mode, whose disk has an EFI system partition and a partition to install onto
+- A Linux system running on it, with `lsblk`, `findmnt`, `blkid`, `sfdisk`, `efibootmgr`, `mount` and `tar`
+- A network connection
+
+Anywhere but on CachyOS's own live system, the install downloads CachyOS's root file system (437 MB) and unpacks it
+into `/var/tmp`, on a live system into memory. It takes 1.3 GB there and is removed when the install ends.
+
+## Installation
+
+Build the program with `podman`:
+
+```sh
+git clone https://github.com/lutianyu2001/cachyos-headless-installer.git
+podman build --output <DIR> cachyos-headless-installer
+```
+
+With Docker:
+
+```sh
+docker build -f cachyos-headless-installer/Containerfile --output <DIR> cachyos-headless-installer
+```
+
+Either leaves `cachyos-headless-installer` in `<DIR>`.
+
+## Usage
+
+```text
+cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
+```
+
+- `<SETTINGS>` **[Required]**
+    - The settings of the install, a TOML file: a copy of [`examples/settings.toml`](examples/settings.toml), which
+      explains each setting
+- `--check`
+    - Checks the settings and the partitions and shows the plan; changes nothing
+- `--yes`
+    - Installs without asking
+- `--cache-dir <DIR>`
+    - Keeps what is downloaded in `<DIR>` for another run
+
+Recommended order:
+
+1. Look at the plan:
+
+   ```sh
+   sudo ./cachyos-headless-installer --check <SETTINGS>
+   ```
+
+2. Install:
+
+   ```sh
+   sudo ./cachyos-headless-installer <SETTINGS>
+   ```
+
+The install asks for what `<SETTINGS>` leaves out and for the passwords, shows the plan and asks whether to go on.
+It then names the partition it is about to format and asks once more.
 
 Its output is kept in `/var/log/cachyos-headless-installer.log`. An install that failed or was interrupted is run
-again the same way; `--cache-dir <DIR>` keeps what was downloaded for the next run.
+again the same way.
 
 ## Settings
 
@@ -86,13 +138,71 @@ sudo <INSTALLER> --yes <DIR>/test.toml
 sudo tests/vm/boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS>
 ```
 
-`make-test-disk <DIR> <INSTALLER> <SETTING>=<VALUE>...` tries other settings, `test-questions <DIR> <INSTALLER>`
-goes through what the install asks, and `test-live <DIR> <ISO> <OVMF_CODE> <OVMF_VARS>` runs the install from a
-live system's ISO. They need `qemu-system-x86_64`, the firmware files of OVMF and `podman`.
+| Command | Description |
+|-|-|
+| `make-test-disk <DIR> <INSTALLER> <SETTING>=<VALUE>...` | tries other settings |
+| `test-questions <DIR> <INSTALLER>` | goes through what the install asks |
+| `test-live <DIR> <ISO> <OVMF_CODE> <OVMF_VARS>` | runs the install from a live system's ISO |
 
-### Libraries used in this project
+They need `qemu-system-x86_64`, the firmware files of OVMF and `podman`.
 
-* [A modern formatting library](https://github.com/fmtlib/fmt) used for formatting strings, output and logging.
-* [Fast C++ logging library](https://github.com/gabime/spdlog) used for logging process of the installer.
-* [Parsing gigabytes of JSON per second](https://github.com/simdjson/simdjson) used for config deserialization.
-* [Curl for People](https://github.com/libcpr/cpr) used for connection check and maybe in future fetching netinstall config from github.
+## Compatibility
+
+Tested on:
+
+- Ubuntu 24.04, installed
+- Linux Mint 27 (Cinnamon), live
+- CachyOS 261123, live
+
+Each installed onto a disk image, which QEMU then started with OVMF. From Ubuntu, every boot loader and every file
+system was installed and started, with LUKS and with ZFS encryption among them.
+
+## Credits
+
+- [New-Cli-Installer](https://github.com/CachyOS/New-Cli-Installer), CachyOS's command-line installer, which this
+  program is built on
+- [fmt](https://github.com/fmtlib/fmt), [spdlog](https://github.com/gabime/spdlog),
+  [toml++](https://github.com/marzer/tomlplusplus), [yaml-cpp](https://github.com/jbeder/yaml-cpp),
+  [RapidJSON](https://github.com/Tencent/rapidjson),
+  [CTRE](https://github.com/hanickadot/compile-time-regular-expressions) and [cpr](https://github.com/libcpr/cpr)
+
+## Disclaimer
+
+This project is not affiliated with, endorsed by, or sponsored by CachyOS or its maintainers. "CachyOS" refers to the software developed by the CachyOS team (https://cachyos.org) and is referenced here solely for descriptive purposes.
+
+## License
+
+Copyright 2026 Tianyu (Sky) Lu
+
+Except for the third-party code listed below, this repository is 
+licensed under the GNU General Public License, Version 3 (the "License"); 
+you can redistribute and/or modify these files under the terms of the 
+License, either version 3 of the License, or (at your option) any later 
+version. You may obtain a copy of the License at
+
+```plaintext
+https://www.gnu.org/licenses/gpl-3.0.html
+```
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the License
+for more details.
+
+### Third-Party Code
+
+This repository includes the following third-party code, which remains under its respective original licenses:
+
+| Code | Included As | License | Copyright | Modified |
+|------|-------------|---------|-----------|----------|
+| [New-Cli-Installer](https://github.com/CachyOS/New-Cli-Installer) | Forked from | [GPL-3.0-only](LICENSES/New-Cli-Installer-GPL-3.0-only.txt) | Copyright (C) 2022-2024 Vladislav Nepogodin | Yes |
+| [CPM.cmake](https://github.com/cpm-cmake/CPM.cmake) | Copied into `cmake/CPM.cmake` | [MIT](LICENSES/CPM.cmake-MIT.txt) | Copyright (c) 2019-2022 Lars Melchior and contributors | No |
+| [Meson WrapDB](https://github.com/mesonbuild/wrapdb) | Vendored in `subprojects/packagefiles/spdlog` | [MIT](subprojects/packagefiles/spdlog/LICENSE.build) | Copyright (c) 2021 The Meson development team | No |
+
+All other code in this repository, including changes made to the code 
+above, is licensed under the GNU General Public License, Version 3. The commit history of 
+this repository, together with snippets and file headers marked in the 
+source files, identifies which code belongs to which project. Files that 
+contain code from more than one project are subject to all applicable 
+licenses. Contributions to this repository are accepted only under the 
+GNU General Public License, Version 3 ("inbound = outbound" principle).
