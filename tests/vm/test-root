@@ -94,7 +94,9 @@ systemctl is-system-running
 systemctl --failed --no-legend --plain
 systemctl is-active display-manager ly@tty2 NetworkManager cups.socket
 grep -s '^auto_login_\(user\|session\) ' /etc/ly/config.ini
-ufw status | head -n 1
+# the firewall, whichever the install has
+! command -v ufw > /dev/null || ufw status | head -n 1
+! command -v firewall-cmd > /dev/null || echo "firewalld: $(firewall-cmd --state 2>&1), lets in: $(firewall-cmd --list-services 2>&1)"
 pacman -Qq | grep fish
 journalctl -b -p err --no-pager -o cat | sort | uniq -c | sort -rn | head -n 15
 echo REPORT-END
