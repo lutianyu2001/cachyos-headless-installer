@@ -9,6 +9,7 @@
 #include "headless/settings.hpp"
 
 #include <expected>     // for expected
+#include <functional>   // for function
 #include <string>       // for string
 #include <string_view>  // for string_view
 #include <vector>       // for vector
@@ -34,6 +35,15 @@ namespace headless {
 /// Takes packages out of the installer's lists. The error names one that is in none of them.
 [[nodiscard]] auto remove_packages(std::string_view profiles, const std::vector<std::string>& packages) noexcept
     -> std::expected<std::string, std::string>;
+
+/// The packages that need a package, from what `pacman -Sii` prints about it. Sorted, each once.
+[[nodiscard]] auto required_by(std::string_view description) noexcept -> std::vector<std::string>;
+
+/// The `listed` packages on whose account `package` is installed, each needing it itself or through others of
+/// the `installed` ones; `dependents` gives the packages that need the one it is asked about. Sorted.
+[[nodiscard]] auto listed_needing(const std::string& package, const std::vector<std::string>& listed,
+    const std::vector<std::string>& installed,
+    const std::function<std::vector<std::string>(const std::string&)>& dependents) noexcept -> std::vector<std::string>;
 
 /// In the environment: downloads both lists, works out the packages for these settings and writes the
 /// installer's lists for this install to the file `to`.

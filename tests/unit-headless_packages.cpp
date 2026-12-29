@@ -7,6 +7,7 @@
 #include "headless/packages.hpp"
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -175,5 +176,39 @@ TEST_CASE("the installer's lists")
         const auto changed = headless::remove_packages(kProfiles, {"firefox"s, "fire"s});
         REQUIRE_FALSE(changed.has_value());
         CHECK(changed.error().contains("`fire`"));
+    }
+}
+
+TEST_CASE("an excluded package that another one needs")
+{
+    SECTION("what pacman says needs a package")
+    {
+        const auto description = "Repository      : extra\nName            : ufw\nDepends On      : iptables  python\n"
+                                 "Required By     : ufw-extras  gufw\nOptional For    : plasma-firewall\n"sv;
+        CHECK(headless::required_by(description) == std::vector{"gufw"s, "ufw-extras"s});
+        CHECK(headless::required_by("Name            : gufw\nRequired By     : None\n").empty());
+        // a package that two repositories have is described twice
+        CHECK(headless::required_by("Required By     : b  a\n\nRequired By     : a  c\n") == std::vector{"a"s, "b"s, "c"s});
+        CHECK(headless::required_by("").empty());
+    }
+    SECTION("which listed packages it is installed for")
+    {
+        const std::map<std::string, std::vector<std::string>> needs{
+            {"ufw"s, {"gufw"s, "ufw-extras"s}},
+            {"lib"s, {"middle"s, "other"s}},
+            {"middle"s, {"top"s, "lib"s}},
+            {"top"s, {"above"s}},
+        };
+        const auto dependents = [&](const std::string& package) {
+            const auto found = needs.find(package);
+            return found == needs.end() ? std::vector<std::string>{} : found->second;
+        };
+        const std::vector listed{"ufw-extras"s, "top"s, "above"s, "plain"s};
+        const std::vector installed{"ufw"s, "ufw-extras"s, "lib"s, "middle"s, "top"s, "above"s, "plain"s};
+        // `gufw` needs it too, but is not installed
+        CHECK(headless::listed_needing("ufw"s, listed, installed, dependents) == std::vector{"ufw-extras"s});
+        // through a package that is not listed, and no further up than the first listed one
+        CHECK(headless::listed_needing("lib"s, listed, installed, dependents) == std::vector{"top"s});
+        CHECK(headless::listed_needing("plain"s, listed, installed, dependents).empty());
     }
 }

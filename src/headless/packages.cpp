@@ -8,6 +8,7 @@
 
 #include <algorithm>  // for find, sort, unique, transform
 #include <array>      // for array
+#include <filesystem>  // for create_directories, remove_all
 #include <utility>    // for pair
 
 #include <cpr/cpr.h>
@@ -16,6 +17,8 @@
 
 using namespace std::string_literals;
 using namespace std::string_view_literals;
+
+namespace fs = std::filesystem;
 
 namespace headless {
 
@@ -116,6 +119,64 @@ auto download(std::string_view url) noexcept -> std::expected<std::string, std::
 // whether CachyOS's repositories have the package, or something that provides it
 auto available(const std::string& package) noexcept -> bool {
     return run({"pacman", "-Sp", package}, {.quiet = true}).ok();
+}
+
+// the packages a list of the installer names: its `"<PACKAGE>",` lines
+auto names_listed(std::string_view lists) noexcept -> std::vector<std::string> {
+    std::vector<std::string> names{};
+    for (const auto line : lines_of(lists)) {
+        const auto rest = trimmed(line);
+        if (const auto end = rest.find('"', 1); rest.starts_with('"') && end != std::string_view::npos) {
+            names.emplace_back(rest.substr(1, end - 1));
+        }
+    }
+    return names;
+}
+
+// An excluded package that another one needs would be installed all the same: the error says which of the
+// listed packages has to be left out with it, empty when there is none. pacman is asked what it would install
+// for the lists onto a system that has nothing, in a directory beside `to` that is gone again afterwards. The
+// packages the installer adds by itself (kernels, the boot loader's) are not among them.
+auto excluded_but_needed(std::string_view lists, const Settings& settings, const std::string& to) noexcept -> std::string {
+    if (settings.excluded_packages.empty()) {
+        return {};
+    }
+    const auto listed = names_listed(listed_packages(lists, settings.desktop));
+    const auto empty  = fs::path{to}.parent_path() / "empty-system";
+    std::error_code failed{};
+    fs::create_directories(empty, failed);
+    fs::create_directory_symlink("/var/lib/pacman/sync", empty / "sync", failed);
+    std::vector<std::string> command{"pacman", "--dbpath", empty.string(), "--noconfirm", "-Sp", "--print-format", "%n"};
+    command.insert(command.end(), listed.begin(), listed.end());
+    const auto asked = failed ? Outcome{} : run(command, {.quiet = true});
+    fs::remove_all(empty, failed);
+    if (!asked.ok()) {
+        // pacman says what is wrong with the lists when it installs them
+        return {};
+    }
+    std::vector<std::string> installed{};
+    for (const auto line : lines_of(asked.output)) {
+        installed.emplace_back(trimmed(line));
+    }
+    const auto dependents = [](const std::string& package) {
+        return required_by(run({"env", "LC_ALL=C", "pacman", "-Sii", package}, {.quiet = true}).output);
+    };
+    for (const auto& package : settings.excluded_packages) {
+        if (std::ranges::find(installed, package) == installed.end()) {
+            continue;
+        }
+        const auto needing = listed_needing(package, listed, installed, dependents);
+        if (needing.empty()) {
+            return fmt::format("`{}` would be installed all the same, since another package needs it", package);
+        }
+        std::string names{};
+        for (const auto& name : needing) {
+            names += fmt::format("{}`{}`", names.empty() ? "" : ", ", name);
+        }
+        return fmt::format("`{}` would be installed all the same, since {} {} it: leave {} out too", package, names,
+            needing.size() == 1 ? "needs" : "need", needing.size() == 1 ? "that" : "those");
+    }
+    return {};
 }
 
 }  // namespace
@@ -234,6 +295,53 @@ auto remove_packages(std::string_view profiles, const std::vector<std::string>& 
     return changed;
 }
 
+auto required_by(std::string_view description) noexcept -> std::vector<std::string> {
+    std::vector<std::string> names{};
+    for (const auto line : lines_of(description)) {
+        const auto colon = line.find(':');
+        if (!line.starts_with("Required By"sv) || colon == std::string_view::npos) {
+            continue;
+        }
+        auto rest = trimmed(line.substr(colon + 1));
+        while (!rest.empty()) {
+            const auto end = std::min(rest.find(' '), rest.size());
+            if (const auto name = rest.substr(0, end); name != "None"sv) {
+                names.emplace_back(name);
+            }
+            rest = trimmed(rest.substr(end));
+        }
+    }
+    std::ranges::sort(names);
+    const auto repeated = std::ranges::unique(names);
+    names.erase(repeated.begin(), repeated.end());
+    return names;
+}
+
+auto listed_needing(const std::string& package, const std::vector<std::string>& listed,
+    const std::vector<std::string>& installed,
+    const std::function<std::vector<std::string>(const std::string&)>& dependents) noexcept -> std::vector<std::string> {
+    const auto among = [](const std::vector<std::string>& names, const std::string& name) {
+        return std::ranges::find(names, name) != names.end();
+    };
+    std::vector<std::string> needing{};
+    std::vector<std::string> seen{package};
+    std::vector<std::string> open{package};
+    while (!open.empty()) {
+        const auto name = std::move(open.back());
+        open.pop_back();
+        for (const auto& dependent : dependents(name)) {
+            if (!among(installed, dependent) || among(seen, dependent)) {
+                continue;
+            }
+            seen.push_back(dependent);
+            // a listed one can be left out, so the search ends there
+            (among(listed, dependent) ? needing : open).push_back(dependent);
+        }
+    }
+    std::ranges::sort(needing);
+    return needing;
+}
+
 auto write_package_lists(const Settings& settings, const std::string& to) noexcept -> std::expected<void, std::string> {
     auto profiles = download(kProfilesUrl);
     if (!profiles) {
@@ -314,6 +422,9 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     auto final_lists = remove_packages(*with_added, settings.excluded_packages);
     if (!final_lists) {
         return std::unexpected(fmt::format("`excluded_packages`: {}", final_lists.error()));
+    }
+    if (const auto needed = excluded_but_needed(*final_lists, settings, to); !needed.empty()) {
+        return std::unexpected(fmt::format("`excluded_packages`: {}", needed));
     }
     if (!write_file(to, *final_lists)) {
         return std::unexpected(fmt::format("could not write `{}`", to));
