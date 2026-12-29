@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: expects every ufw command in a network namespace of its own.
+// Modified by Tianyu (Sky) Lu in 2026: expects every ufw command in a network namespace of its own; tests
+// `allow_kdeconnect_in_firewalld()`.
 
 #include "doctest_compatibility.h"
 
@@ -86,5 +87,13 @@ TEST_CASE("ufw")
         REQUIRE(gucc::firewall::configure_server_firewall("/mnt", {22, 443}, {51820}).has_value());
         check_isolated(stub.command_lines());
         CHECK(has(stub.command_lines(), "unshare --net -- ufw limit 22/tcp"));
+    }
+    SECTION("firewalld gets KDE Connect's rule written, with nothing loaded")
+    {
+        gucc::utils::testing::ScopedCommandStub stub;
+        stub.on_prefix("", {});
+        REQUIRE(gucc::firewall::allow_kdeconnect_in_firewalld("/mnt").has_value());
+        CHECK(has(stub.command_lines(), "firewall-offline-cmd --add-service=kdeconnect"));
+        CHECK(std::ranges::none_of(stub.command_lines(), [](std::string_view line) { return line.contains("firewall-cmd"); }));
     }
 }

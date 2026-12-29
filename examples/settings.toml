@@ -74,7 +74,8 @@ boot_entry = "last"
 additional_package_groups = []
 # more packages installed with the system, from CachyOS's repositories
 additional_packages = []
-# packages that would be installed and are left out
+# Packages that would be installed and are left out. The firewall is `ufw`, with `ufw-extras`: to have another
+# one, leave both out here and name the other one above (`"firewalld"`, which is then the one turned on).
 excluded_packages = []
 # The SSH host keys, so that other computers go on recognising this one: the private keys themselves, one after
 # another, or the files that hold them, a line each, named from where this file is. Empty: new keys.

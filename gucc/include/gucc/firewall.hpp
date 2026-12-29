@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: added `allow_kdeconnect_in_firewalld()`.
+
 #pragma once
 
 #include "gucc/export.hpp"
@@ -15,6 +20,10 @@ namespace gucc::firewall {
 
 // Applies the ufw configuration on the target
 auto enable_ufw(std::string_view root_mountpoint, bool allow_kdeconnect) noexcept -> Result<void>;
+
+// Lets KDE Connect through firewalld on the target, as `enable_ufw` does through ufw: written to firewalld's files
+// there, nothing is loaded
+auto allow_kdeconnect_in_firewalld(std::string_view root_mountpoint) noexcept -> Result<void>;
 
 // Build the ufw arguments
 auto make_ufw_rules(const std::vector<std::uint16_t>& tcp_ports, const std::vector<std::uint16_t>& udp_ports) noexcept -> std::vector<std::string>;

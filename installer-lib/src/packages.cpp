@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: with firewalld on the target, KDE Connect is let through it.
+
 #include "cachyos/packages.hpp"
 #include "detail/result.hpp"
 
@@ -277,10 +282,16 @@ auto enable_services(const InstallContext& ctx) noexcept
     }
 
     // Enable the ufw firewall when installed (server installs configure ufw in ServerFirewall)
+    const bool has_kdeconnect = std::filesystem::exists(gucc::utils::target_path(mountpoint, "/usr/bin/kdeconnect-cli"sv));
     if (!ctx.resolved_server && gucc::services::systemd_unit_exists("ufw", mountpoint)) {
-        const bool has_kdeconnect = std::filesystem::exists(gucc::utils::target_path(mountpoint, "/usr/bin/kdeconnect-cli"sv));
         if (auto res = gucc::firewall::enable_ufw(mountpoint, has_kdeconnect); !res) {
             spdlog::warn("Failed to enable ufw firewall: {}", res.error().context);
+        }
+    }
+    // firewalld, installed in ufw's place, is enabled with the services above; it gets the rule ufw gets
+    if (!ctx.resolved_server && has_kdeconnect && gucc::services::systemd_unit_exists("firewalld", mountpoint)) {
+        if (auto res = gucc::firewall::allow_kdeconnect_in_firewalld(mountpoint); !res) {
+            spdlog::warn("Failed to let KDE Connect through firewalld: {}", res.error().context);
         }
     }
 

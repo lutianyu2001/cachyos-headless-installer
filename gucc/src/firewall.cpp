@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: ufw runs in a network namespace of its own, so that the host's firewall stays as it is.
+// Modified by Tianyu (Sky) Lu in 2026: ufw runs in a network namespace of its own, so that the host's firewall stays as it is;
+// added `allow_kdeconnect_in_firewalld()`.
 
 #include "gucc/firewall.hpp"
 #include "gucc/io_utils.hpp"
@@ -94,6 +95,15 @@ auto enable_ufw(std::string_view root_mountpoint, bool allow_kdeconnect) noexcep
         return res;
     }
     spdlog::info("ufw enabled on {} (kdeconnect={})", root_mountpoint, allow_kdeconnect);
+    return {};
+}
+
+auto allow_kdeconnect_in_firewalld(std::string_view root_mountpoint) noexcept -> Result<void> {
+    // `firewall-offline-cmd` only writes the zone's file, so it needs no network namespace
+    if (auto res = gucc::utils::arch_chroot_or_error("firewall-offline-cmd --add-service=kdeconnect"sv, root_mountpoint, "configure firewalld"sv); !res) {
+        return res;
+    }
+    spdlog::info("firewalld lets KDE Connect through on {}", root_mountpoint);
     return {};
 }
 
