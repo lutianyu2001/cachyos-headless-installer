@@ -631,7 +631,6 @@ auto installer_config_to_inputs(const InstallerConfig& cfg) noexcept
     inputs.sys.hostname = cfg.hostname.value_or("");
     inputs.sys.locale   = cfg.locale.value_or("");
     inputs.sys.xkbmap   = cfg.xkbmap.value_or("");
-    inputs.sys.keymap   = console_keymap.value_or("");
     inputs.sys.timezone = cfg.timezone.value_or("");
     if (cfg.hw_clock) {
         inputs.sys.hw_clock = (*cfg.hw_clock == "localtime"sv)

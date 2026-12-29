@@ -110,8 +110,9 @@ auto has_variant(std::string_view layout, std::string_view variant) noexcept -> 
 
 // `pacstrap` and `arch-chroot` would mount the firmware's variables into the new system, where the boot loaders'
 // install commands write boot entries. They are given the new system without them, among the mounts of this
-// install alone.
-auto without_firmware_variables(const std::string& shared) noexcept -> std::expected<void, std::string> {
+// install alone. `refind-install`, which runs outside the new system, is kept from trying to write one, which it
+// would report as a problem of the install.
+auto without_firmware_variables(const std::string& shared, bool refind) noexcept -> std::expected<void, std::string> {
     constexpr auto test = "[[ -d '$1/sys/firmware/efi/efivars' ]]"sv;
     // The changed copies go into a file system of their own: programs may not be run from where `shared` is
     // (`/run` is mounted `noexec`). It is gone with the mounts of this install.
@@ -138,10 +139,25 @@ auto without_firmware_variables(const std::string& shared) noexcept -> std::expe
             return std::unexpected(fmt::format("could not put the changed `{}` in place", tool));
         }
     }
+    if (refind) {
+        constexpr auto call = "\n      AddBootEntry\n"sv;
+        const auto original = "/usr/bin/refind-install"s;
+        auto script         = read_file(original);
+        const auto at       = script.find(call);
+        if (at == std::string::npos || script.find(call, at + 1) != std::string::npos) {
+            return std::unexpected("`refind-install` is not as expected: cannot keep it from writing a boot entry"s);
+        }
+        script.replace(at, call.size(), "\n");
+        const auto changed = copies + "/refind-install";
+        if (!write_file(changed, script, 0755) || ::chmod(changed.c_str(), 0755) != 0
+            || ::mount(changed.c_str(), original.c_str(), nullptr, MS_BIND, nullptr) != 0) {
+            return std::unexpected("could not put the changed `refind-install` in place"s);
+        }
+    }
     return {};
 }
 
-auto random_password() noexcept -> std::string {
+auto random_hex() noexcept -> std::string {
     std::array<unsigned char, 16> bytes{};
     std::ifstream{"/dev/urandom", std::ios::binary}.read(reinterpret_cast<char*>(bytes.data()), bytes.size());  // NOLINT
     std::string text{};
@@ -158,6 +174,10 @@ auto make_ready(const Prepared& prepared, const std::string& shared, bool live_m
     std::vector<std::string> pacman{"pacman", "--noconfirm", "--needed"};
     std::error_code failed{};
     if (!live_medium) {
+        // the image has no machine id, which `systemd-tmpfiles` takes for a system not yet set up
+        if (!write_file("/etc/machine-id", random_hex() + "\n")) {
+            return fail("could not write `/etc/machine-id` in the environment of the install");
+        }
         // a root file system of this program's own is brought up to date as a whole
         pacman.emplace_back("-Syu");
     } else {
@@ -207,7 +227,7 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
         ~Release() { release(settings); }
     } const at_end{settings};
 
-    if (auto kept = without_firmware_variables(shared); !kept) {
+    if (auto kept = without_firmware_variables(shared, prepared.settings.boot_loader == "refind"sv); !kept) {
         return fail(kept.error());
     }
     // the installer mounts the new system there; something else may be mounted there now
@@ -225,7 +245,7 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     using cachyos::installer::PartitionType;
     const bool grub = settings.boot_loader == "grub"sv;
     // the real password is set once the system is installed, where it can be taken hashed
-    const auto throwaway = random_password();
+    const auto throwaway = random_hex();
     std::string kernels{};
     for (const auto& kernel : settings.kernels) {
         kernels += kernels.empty() ? "" : " ";
@@ -260,6 +280,9 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     config.bootloader        = settings.boot_loader;
     config.autologin         = settings.autologin;
     config.carry_network     = false;
+    // for Limine the installer would look for other systems itself, with a program that is not here; GRUB's own
+    // default is left to it
+    config.os_prober         = settings.boot_loader != "limine"sv;
     config.hw_clock          = "utc";
     config.net_profiles_path = fmt::format("file://{}/net-profiles.toml", shared);
     if (!prepared.passphrase.empty() && settings.encrypt_root) {

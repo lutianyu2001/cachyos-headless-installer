@@ -454,18 +454,15 @@ auto install_limine(const LimineInstallConfig& limine_install_config) noexcept -
     }
 
     if (limine_install_config.is_efi) {
-        // EFI mode: install limine with fallback retry
+        // EFI mode: the firmware's boot entries and their order stay as they are, as with the other boot loaders
         spdlog::info("Bootloader: limine (efi)");
-        if (!utils::arch_chroot_checked("limine-install"sv, limine_install_config.root_mountpoint)) {
-            spdlog::warn("Failed to install limine bootloader, trying fallback option");
-            if (auto res = utils::arch_chroot_or_error("limine-install --skip-uefi --fallback"sv, limine_install_config.root_mountpoint, "install limine"sv); !res) {
-                return res;
-            }
+        if (auto res = utils::arch_chroot_or_error("limine-install --skip-uefi --fallback"sv, limine_install_config.root_mountpoint, "install limine"sv); !res) {
+            return res;
+        }
 
-            const auto& fallback_config = fmt::format(FMT_COMPILE("{}\nSKIP_UEFI=yes\nENABLE_LIMINE_FALLBACK=yes\n"), limine_config_content);
-            if (auto res = file_utils::write_file(limine_entry_config_path, fallback_config); !res) {
-                return res;
-            }
+        const auto& fallback_config = fmt::format(FMT_COMPILE("{}\nSKIP_UEFI=yes\nENABLE_LIMINE_FALLBACK=yes\n"), limine_config_content);
+        if (auto res = file_utils::write_file(limine_entry_config_path, fallback_config); !res) {
+            return res;
         }
     } else {
         // BIOS mode: copy limine-bios.sys and run limine bios-install

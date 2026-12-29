@@ -327,6 +327,8 @@ void enter(const std::string& root, const std::string& shared, const std::string
         }
         ::setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/bin", 1);
         ::setenv("HOME", "/root", 1);
+        // no systemd runs here that the packages' install scripts could talk to
+        ::setenv("SYSTEMD_OFFLINE", "1", 1);
     }
     // The firmware's boot entries are the business of this program alone, outside the environment: whatever runs
     // in it (the boot loaders' own install commands, the hooks of packages) finds no firmware variables and can

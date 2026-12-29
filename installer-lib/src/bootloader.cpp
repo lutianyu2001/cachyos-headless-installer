@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: the BIOS boot area is no longer cleared.
+// Modified by Tianyu (Sky) Lu in 2026: the BIOS boot area is no longer cleared;
+// nothing is looked for that a ZFS root or a computer without LVM does not have.
 
 #include "cachyos/bootloader.hpp"
 #include "cachyos/disk.hpp"
@@ -69,7 +70,8 @@ auto probe_target_root(std::string_view mountpoint) noexcept -> std::expected<Ta
         return std::unexpected(fmt::format(FMT_COMPILE("nothing is mounted at {}"), mountpoint));
     }
     auto device             = gucc::disk::find_device_by_mountpoint(*devices, mountpoint);
-    const bool is_removable = cachyos::installer::is_volume_removable(*devices, mountpoint);
+    // a ZFS root is a dataset of a pool, on no block device of its own
+    const bool is_removable = mount->fstype != "zfs"sv && cachyos::installer::is_volume_removable(*devices, mountpoint);
     return TargetRoot{
         .devices      = *std::move(devices),
         .device       = std::move(device),
@@ -82,6 +84,10 @@ class HostLvmBind final {
  public:
     HostLvmBind() noexcept {
         std::error_code ec{};
+        // only where LVM is in use
+        if (!fs::is_directory("/run/lvm", ec)) {
+            return;
+        }
         fs::create_directory(kPath, ec);
         auto bind = gucc::mount::ScopedMount::bind("/run/lvm"sv, kPath);
         if (!bind) {
@@ -138,7 +144,7 @@ auto root_partition(const InstallContext& ctx, const TargetRoot& root) noexcept 
         spdlog::debug("root btrfs subvol := '{}'", *root_part.subvolume);
     }
 
-    const auto& crypto = gucc::disk::detect_crypto_for_mountpoint(root.devices, ctx.mountpoint);
+    const auto& crypto = root.device ? gucc::disk::detect_crypto_for_mountpoint(root.devices, ctx.mountpoint) : std::nullopt;
     if (crypto && crypto->is_luks) {
         root_part.luks_mapper_name = crypto->luks_mapper_name;
         if (!crypto->luks_uuid.empty()) {

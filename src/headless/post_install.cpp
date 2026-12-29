@@ -412,8 +412,8 @@ class Setup final {
                     return wrong("could not add the kernel parameters to `/boot/refind_linux.conf`");
                 }
             }
-            // The theme CachyOS gives rEFInd sets itself up when its package is installed, and does not find the
-            // EFI system partition from inside the installer: what its set-up does.
+            // The theme CachyOS gives rEFInd is set up by its package's install script, which does not find the EFI
+            // system partition from inside the installer and is not run there: what it does.
             const auto theme  = m_root + "/usr/share/refind/themes/nord";
             const auto refind = m_root + "/boot/EFI/refind";
             auto conf         = TextFile::load(refind + "/refind.conf");
@@ -452,9 +452,9 @@ class Setup final {
         // the first kernel named is the one started by default
         std::erase_if(conf.lines, [](const std::string& line) { return line.starts_with("BOOT_ORDER="sv); });
         conf.lines.push_back(fmt::format("BOOT_ORDER=\"{}, *, *fallback, Snapshots\"", first_kernel));
-        // The installer found no firmware variables and told Limine to leave the firmware's boot entries alone
-        // from now on. That stays so only where no entry is wanted; elsewhere a later update of Limine may add a
-        // missing entry, and moves it to the front only where the entry was asked to be first.
+        // The installer told Limine to leave the firmware's boot entries alone from now on. That stays so only where
+        // no entry is wanted; elsewhere a later update of Limine may add a missing entry, and moves it to the front
+        // only where the entry was asked to be first.
         if (m_settings.boot_entry != "none"sv) {
             std::erase(conf.lines, "SKIP_UEFI=yes"s);
             if (m_settings.boot_entry == "last"sv) {

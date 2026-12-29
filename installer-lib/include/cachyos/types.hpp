@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook`.
+// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook`;
+// the running system's keyboard is left alone.
 
 #ifndef CACHYOS_INSTALLER_TYPES_HPP
 #define CACHYOS_INSTALLER_TYPES_HPP
@@ -247,7 +248,6 @@ struct SystemSettings {
     std::string hostname;
     std::string locale;
     std::string xkbmap;
-    std::string keymap;
     std::string timezone;
     std::optional<HwClock> hw_clock{};
 };

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: existing partitions and datasets are mounted; nothing is formatted.
+// Modified by Tianyu (Sky) Lu in 2026: existing partitions and datasets are mounted; nothing is formatted;
+// whether a volume is removable is told for any device, not only for disks.
 
 #include "cachyos/disk.hpp"
 #include "detail/result.hpp"
@@ -165,15 +166,15 @@ auto is_volume_removable(const std::vector<gucc::disk::BlockDevice>& devices, st
         return false;
     }
 
-    // Query disk info which includes the sysfs removable flag
-    const auto& disk_info = gucc::disk::get_disk_info(*disk_name);
-    if (!disk_info) {
-        spdlog::error("Failed to get disk info for {}", *disk_name);
+    // `devices` holds partitions alone; what holds this one need not be a disk: it may be an array or a file
+    const auto& disk = gucc::disk::query_block_device(*disk_name);
+    if (!disk) {
+        spdlog::error("No block device named {}", *disk_name);
         return false;
     }
 
-    spdlog::info("root_device: {}. is_removable: {}", disk_info->device, disk_info->is_removable);
-    return disk_info->is_removable;
+    spdlog::info("root_device: {}. is_removable: {}", disk->name, disk->removable);
+    return disk->removable;
 }
 
 auto default_partition_schema(std::string_view device, InstallContext::SystemMode mode,
@@ -308,7 +309,7 @@ auto apply_zfs_root(const gucc::fs::ZfsSetupConfig& zfs_setup,
     std::ranges::sort(mountable, {}, &gucc::fs::ZfsDataset::mountpoint);
     for (const auto& dataset : mountable) {
         // the pool is not made here: whoever made it may have left a dataset out
-        if (!gucc::utils::exec_checked({"/usr/bin/zfs"s, "list"s, "-H"s, "-o"s, "name"s, dataset.zpath})) {
+        if (!gucc::utils::query_checked(std::vector{"/usr/bin/zfs"s, "list"s, "-H"s, "-o"s, "name"s, dataset.zpath})) {
             spdlog::info("zfs: the pool holds no dataset '{}', not mounting it", dataset.zpath);
             continue;
         }

@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: the module `efivarfs` is loaded only where it is needed.
+
 #include "cachyos/system.hpp"
 #include "detail/result.hpp"
 
@@ -48,6 +53,9 @@ auto ensure_efivarfs() noexcept -> std::expected<void, std::string> {
     if (!fs::is_directory(kEfiPath, ec) || !gucc::fs::utils::get_mountpoint_source(efivars_path).empty()) {
         return {};
     }
+    if (!gucc::kmod::load({"efivarfs"sv})) {
+        spdlog::warn("failed to load efivarfs module");
+    }
     if (mount("efivarfs", efivars_path, "efivarfs", 0, "") != 0) {
         return std::unexpected(fmt::format(FMT_COMPILE("failed to mount efivarfs: {}"), std::strerror(errno)));
     }
@@ -63,8 +71,6 @@ auto detect_system() noexcept -> std::expected<SystemInfo, std::string> {
         if (!gucc::kmod::unload({"efivars"sv})) {
             spdlog::warn("failed to unload efivars module");
         }
-    } else if (!gucc::kmod::load({"efivarfs"sv})) {
-        spdlog::warn("failed to load efivarfs module");
     }
 
     // BIOS or UEFI Detection

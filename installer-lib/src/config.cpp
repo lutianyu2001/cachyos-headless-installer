@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: the running system's keyboard is left alone.
+
 #include "cachyos/config.hpp"
 #include "cachyos/packages.hpp"
 #include "detail/result.hpp"
@@ -5,7 +10,6 @@
 // import gucc
 #include "gucc/autologin.hpp"
 #include "gucc/hwclock.hpp"
-#include "gucc/keyboard.hpp"
 #include "gucc/locale.hpp"
 #include "gucc/timezone.hpp"
 #include "gucc/user.hpp"
@@ -61,15 +65,6 @@ auto apply_system_settings(const SystemSettings& settings, std::string_view moun
         spdlog::info("Setting xkbmap: {}", settings.xkbmap);
         if (auto res = gucc::locale::set_xkbmap(settings.xkbmap, mountpoint); !res) {
             return lift(std::move(res), fmt::format(FMT_COMPILE("failed to set xkbmap: {}"), settings.xkbmap));
-        }
-    }
-
-    // Keymap (live session only)
-    if (!settings.keymap.empty()) {
-        spdlog::info("Setting keymap: {}", settings.keymap);
-        // non-fatal: only the live session is affected
-        if (auto res = gucc::keyboard::set_host_keymap(settings.keymap); !res) {
-            spdlog::error("Failed to set live session keymap {}: {}", settings.keymap, res.error().context);
         }
     }
 

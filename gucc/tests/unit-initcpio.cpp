@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: the hook `consolefont` is not expected.
+
 #include "doctest_compatibility.h"
 
 #include "detail/initcpio_impl.hpp"
@@ -227,7 +232,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "filesystems", "fsck"};
+            "keyboard", "keymap", "filesystems", "fsck"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -246,7 +251,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "filesystems"};
+            "keyboard", "keymap", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -266,7 +271,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "btrfs", "filesystems"};
+            "keyboard", "keymap", "btrfs", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -285,7 +290,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "zfs", "filesystems"};
+            "keyboard", "keymap", "zfs", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -305,7 +310,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "keyboard", "autodetect", "microcode", "modconf", "block",
-            "keymap", "consolefont", "encrypt", "zfs", "filesystems"};
+            "keymap", "encrypt", "zfs", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -325,7 +330,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "plymouth", "zfs", "filesystems"};
+            "keyboard", "keymap", "plymouth", "zfs", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -346,7 +351,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "zfs", "filesystems"};
+            "keyboard", "keymap", "zfs", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -366,7 +371,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "lvm2", "filesystems", "fsck"};
+            "keyboard", "keymap", "lvm2", "filesystems", "fsck"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -386,7 +391,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "keyboard", "autodetect", "microcode", "modconf", "block",
-            "keymap", "consolefont", "encrypt", "filesystems", "fsck"};
+            "keymap", "encrypt", "filesystems", "fsck"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -407,7 +412,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "keyboard", "autodetect", "microcode", "modconf", "block",
-            "keymap", "consolefont", "encrypt", "lvm2", "filesystems", "fsck"};
+            "keymap", "encrypt", "lvm2", "filesystems", "fsck"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -427,7 +432,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "keyboard", "autodetect", "microcode", "modconf", "block",
-            "keymap", "consolefont", "encrypt", "filesystems"};
+            "keymap", "encrypt", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -447,7 +452,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "resume", "filesystems", "fsck"};
+            "keyboard", "keymap", "resume", "filesystems", "fsck"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -467,7 +472,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "plymouth", "filesystems", "fsck"};
+            "keyboard", "keymap", "plymouth", "filesystems", "fsck"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -551,7 +556,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "autodetect", "microcode", "modconf", "block",
-            "keyboard", "keymap", "consolefont", "zfs", "filesystems"};
+            "keyboard", "keymap", "zfs", "filesystems"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 
         ::fs::remove(filename);
@@ -574,7 +579,7 @@ TEST_CASE("setup initcpiocfg from config test")
 
         const std::vector<std::string> expected_hooks{
             "base", "udev", "keyboard", "autodetect", "microcode", "modconf", "block",
-            "keymap", "consolefont", "plymouth", "encrypt", "lvm2",
+            "keymap", "plymouth", "encrypt", "lvm2",
             "resume", "filesystems", "fsck"};
         REQUIRE_EQ(result.arrays().hooks, expected_hooks);
 

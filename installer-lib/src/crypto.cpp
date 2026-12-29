@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: no encrypted device is looked for under a ZFS root.
+
 #include "cachyos/crypto.hpp"
 #include "cachyos/disk.hpp"
 #include "detail/result.hpp"
@@ -67,6 +72,12 @@ auto detect_crypto_root(std::string_view mountpoint) noexcept
         return std::unexpected(devices.error());
     }
 
+    // a ZFS root is a dataset of a pool, which encrypts it itself
+    if (const auto& mount = find_mount_at(mountpoint); mount && mount->fstype == "zfs"sv) {
+        spdlog::info("the root is on ZFS: no encrypted device to look for");
+        return CryptoState{};
+    }
+
     const auto& crypto = gucc::disk::detect_crypto_for_mountpoint(*devices, mountpoint);
     if (!crypto) {
         return std::unexpected("failed to find root device on mountpoint");
@@ -74,7 +85,7 @@ auto detect_crypto_root(std::string_view mountpoint) noexcept
 
     CryptoState state{};
     if (!crypto->is_luks) {
-        spdlog::info("crypt type not found for root");
+        spdlog::info("the root is not encrypted");
         return state;
     }
 
@@ -104,7 +115,7 @@ auto detect_crypto_boot(std::string_view mountpoint, std::string_view uefi_mount
 
     CryptoState state{};
     if (!crypto->is_luks) {
-        spdlog::info("crypt type not found for boot");
+        spdlog::info("the boot partition is not encrypted");
         return state;
     }
     if (crypto->luks_uuid.empty()) {

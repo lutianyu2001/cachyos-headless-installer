@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: the running system's keyboard is left alone.
+
 #ifndef CACHYOS_INSTALLER_CONFIG_HPP
 #define CACHYOS_INSTALLER_CONFIG_HPP
 
@@ -23,7 +28,7 @@ struct InstallerInputs {
     std::string root_password;
 };
 
-/// Applies system settings (hostname, locale, keymap, timezone, hw_clock) to the installed system.
+/// Applies system settings (hostname, locale, timezone, hw_clock) to the installed system.
 [[nodiscard]] auto apply_system_settings(const SystemSettings& settings, std::string_view mountpoint) noexcept
     -> std::expected<void, std::string>;
 

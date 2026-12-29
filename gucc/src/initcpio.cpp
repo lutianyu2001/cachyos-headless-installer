@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: the hook `consolefont` is left out.
+
 #include "gucc/initcpio.hpp"
 #include "detail/initcpio_impl.hpp"
 #include "gucc/conf.hpp"
@@ -243,10 +248,11 @@ auto setup_initcpio_config(std::string_view initcpio_path,
             hooks = {"base", "systemd", "autodetect", "microcode", "modconf", "block", "keyboard", "sd-vconsole"};
         }
     } else {
+        // no `consolefont`: no font is set for the console, and the hook warns when there is none
         if (config.is_luks) {
-            hooks = {"base", "udev", "keyboard", "autodetect", "microcode", "modconf", "block", "keymap", "consolefont"};
+            hooks = {"base", "udev", "keyboard", "autodetect", "microcode", "modconf", "block", "keymap"};
         } else {
-            hooks = {"base", "udev", "autodetect", "microcode", "modconf", "block", "keyboard", "keymap", "consolefont"};
+            hooks = {"base", "udev", "autodetect", "microcode", "modconf", "block", "keyboard", "keymap"};
         }
     }
 
