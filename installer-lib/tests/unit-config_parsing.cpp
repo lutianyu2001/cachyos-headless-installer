@@ -210,12 +210,12 @@ TEST_CASE("config parsing")
     SECTION("examples")
     {
         for (const auto* path : {
-                 "examples/desktop-btrfs.json",
-                 "examples/desktop-zfs.json",
-                 "examples/server-web.json",
-                 "examples/server-db.json",
-                 "examples/server-container-host.json",
-                 "examples/server-cockpit.json",
+                 "installer-lib/tests/configs/desktop-btrfs.json",
+                 "installer-lib/tests/configs/desktop-zfs.json",
+                 "installer-lib/tests/configs/server-web.json",
+                 "installer-lib/tests/configs/server-db.json",
+                 "installer-lib/tests/configs/server-container-host.json",
+                 "installer-lib/tests/configs/server-cockpit.json",
              }) {
             CAPTURE(path);
             std::ifstream in{path};
