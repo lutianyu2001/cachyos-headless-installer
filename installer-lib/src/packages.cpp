@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: with firewalld on the target, KDE Connect is let through it.
+// Modified by Tianyu (Sky) Lu in 2026: with firewalld on the target, KDE Connect is let through it;
+// `install_packages()` takes the options of pacstrap.
 
 #include "cachyos/packages.hpp"
 #include "detail/result.hpp"
@@ -224,7 +225,7 @@ auto install_desktop(std::string_view desktop, const InstallContext& ctx) noexce
 }
 
 auto install_packages(const std::vector<std::string>& packages,
-    std::string_view mountpoint, bool hostcache) noexcept
+    std::string_view mountpoint, bool hostcache, gucc::utils::PacstrapOptions options) noexcept
     -> std::expected<void, std::string> {
     /* clang-format off */
     if (packages.empty()) { return {}; }
@@ -232,7 +233,7 @@ auto install_packages(const std::vector<std::string>& packages,
 
     const auto& pkgs_str     = gucc::utils::join(packages, ' ');
     const auto target_config = gucc::utils::target_path(mountpoint, "/etc/pacman.conf"sv);
-    if (!gucc::utils::run_pacstrap(mountpoint, pkgs_str, target_config, hostcache)) {
+    if (!gucc::utils::run_pacstrap(mountpoint, pkgs_str, target_config, hostcache, options)) {
         return std::unexpected(fmt::format("failed to install packages: {}", pkgs_str));
     }
     return {};

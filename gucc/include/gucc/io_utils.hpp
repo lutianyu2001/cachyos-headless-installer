@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: options of `run_pacstrap()`.
+
 #ifndef IO_UTILS_HPP
 #define IO_UTILS_HPP
 
@@ -51,7 +56,15 @@ auto exec_or_error_with_input(const std::vector<std::string>& argv, std::string_
 auto arch_chroot_or_error(std::string_view command, std::string_view mountpoint, std::string_view what = {}) noexcept -> Result<void>;
 auto arch_chroot_or_error(const std::vector<std::string>& argv, std::string_view mountpoint, std::string_view what = {}) noexcept -> Result<void>;
 
-auto run_pacstrap(std::string_view mountpoint, std::string_view packages, std::string_view pacman_config, bool hostcache) noexcept -> bool;
+struct PacstrapOptions {
+    /// The packages' own install scripts are run.
+    bool install_scripts{true};
+    /// The hook that builds the initial ramdisks is run.
+    bool initramfs_hook{true};
+};
+
+/// The hooks with which a boot loader's package sets it up again after an update are never run.
+auto run_pacstrap(std::string_view mountpoint, std::string_view packages, std::string_view pacman_config, bool hostcache, PacstrapOptions options = {}) noexcept -> bool;
 
 /// wait for the kernel/udev to catch up with device changes
 void settle_devices() noexcept;

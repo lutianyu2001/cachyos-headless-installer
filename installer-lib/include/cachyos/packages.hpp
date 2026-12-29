@@ -1,9 +1,17 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: `install_packages()` takes the options of pacstrap.
+
 #ifndef CACHYOS_INSTALLER_PACKAGES_HPP
 #define CACHYOS_INSTALLER_PACKAGES_HPP
 
 #include "cachyos/export.hpp"
 
 #include "cachyos/types.hpp"
+
+// import gucc
+#include "gucc/io_utils.hpp"
 
 #include <expected>     // for expected
 #include <string>       // for string
@@ -32,7 +40,7 @@ namespace cachyos::installer {
 
 /// Installs an arbitrary set of packages into the target system.
 [[nodiscard]] auto install_packages(const std::vector<std::string>& packages,
-    std::string_view mountpoint, bool hostcache) noexcept
+    std::string_view mountpoint, bool hostcache, gucc::utils::PacstrapOptions options = {}) noexcept
     -> std::expected<void, std::string>;
 
 /// Installs an arbitrary set of packages with netinstall groups into the target system.

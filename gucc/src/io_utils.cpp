@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: pacstrap runs no hook of a boot loader's package.
+
 #include "gucc/io_utils.hpp"
 #include "gucc/logger.hpp"
 #include "gucc/process.hpp"
@@ -6,13 +11,14 @@
 
 #include <unistd.h>  // for sync
 
-#include <cstdlib>  // for getenv
+#include <cstdlib>  // for getenv, mkdtemp
 
-#include <array>    // for array
-#include <ranges>   // for ranges::*
-#include <string>   // for string
-#include <utility>  // for move
-#include <vector>   // for vector
+#include <array>       // for array
+#include <filesystem>  // for create_symlink, remove_all
+#include <ranges>      // for ranges::*
+#include <string>      // for string
+#include <utility>     // for move
+#include <vector>      // for vector
 
 #include <fmt/compile.h>
 #include <spdlog/spdlog.h>
@@ -38,6 +44,52 @@ constexpr auto in_target(RunOptions opts, std::string_view mountpoint) noexcept 
     opts.mountpoint = mountpoint;
     return opts;
 }
+
+// A directory of hooks that do nothing, which take the place of the packages' hooks of the same names.
+//
+// A boot loader's hooks set it up again once its package or a kernel was updated. During an install they would run
+// before the boot loader is there, and fail; it is set up in a step of its own, after the packages.
+class HooksKeptBack final {
+ public:
+    explicit HooksKeptBack(bool initramfs_too) noexcept {
+        std::string path{"/tmp/gucc-hooks-XXXXXX"};
+        if (::mkdtemp(path.data()) == nullptr) {
+            spdlog::warn("could not keep back the boot loaders' hooks");
+            return;
+        }
+        m_path = std::move(path);
+        for (const auto name : {"grub.hook"sv, "sdboot-kernel-update.hook"sv, "80-limine-efi-deploy.hook"sv}) {
+            keep_back(name);
+        }
+        if (initramfs_too) {
+            keep_back("90-mkinitcpio-install.hook"sv);
+        }
+    }
+    ~HooksKeptBack() {
+        if (!m_path.empty()) {
+            std::error_code ec{};
+            std::filesystem::remove_all(m_path, ec);
+        }
+    }
+    HooksKeptBack(const HooksKeptBack&)                    = delete;
+    HooksKeptBack(HooksKeptBack&&)                         = delete;
+    auto operator=(const HooksKeptBack&) -> HooksKeptBack& = delete;
+    auto operator=(HooksKeptBack&&) -> HooksKeptBack&      = delete;
+
+    // empty when it could not be made
+    [[nodiscard]] auto path() const noexcept -> const std::string& { return m_path; }
+
+ private:
+    void keep_back(std::string_view name) const noexcept {
+        std::error_code ec{};
+        std::filesystem::create_symlink("/dev/null", fmt::format(FMT_COMPILE("{}/{}"), m_path, name), ec);
+        if (ec) {
+            spdlog::warn("could not keep back the hook {}: {}", name, ec.message());
+        }
+    }
+
+    std::string m_path{};
+};
 
 constexpr auto command_line(std::string_view command) noexcept -> std::string_view {
     return command;
@@ -221,7 +273,7 @@ auto arch_chroot_or_error(const std::vector<std::string>& argv, std::string_view
     return or_error(default_runner().run(argv, in_target(kMutate, mountpoint)), what, argv, mountpoint);
 }
 
-auto run_pacstrap(std::string_view mountpoint, std::string_view packages, std::string_view pacman_config, bool hostcache) noexcept -> bool {
+auto run_pacstrap(std::string_view mountpoint, std::string_view packages, std::string_view pacman_config, bool hostcache, PacstrapOptions options) noexcept -> bool {
     // TODO(vnepogodin): pacstrap should be more customizable and be in it's own "module"
     std::vector<std::string> argv{"/usr/bin/pacstrap"s, "-c"s};
     if (!pacman_config.empty()) {
@@ -236,6 +288,14 @@ auto run_pacstrap(std::string_view mountpoint, std::string_view packages, std::s
     }
     // use target's hook directory for injected hooks
     argv.append_range(std::array{"--hookdir"s, target_path(mountpoint, "/etc/pacman.d/hooks"sv)});
+    // of hooks with the same name, the one in the last directory counts
+    const HooksKeptBack kept_back{!options.initramfs_hook};
+    if (!kept_back.path().empty()) {
+        argv.append_range(std::array{"--hookdir"s, kept_back.path()});
+    }
+    if (!options.install_scripts) {
+        argv.emplace_back("--noscriptlet"s);
+    }
 
     spdlog::info("Running pacstrap with packages: '{}'", packages);
     return exec_checked(argv);

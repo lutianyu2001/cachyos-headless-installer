@@ -329,7 +329,9 @@ auto install_refind(const InstallContext& ctx, const TargetRoot& root) noexcept
     const auto& refind_conf_content = gucc::file_utils::read_whole_file(target_path(mountpoint, "/boot/refind_linux.conf"sv));
     spdlog::info("[DUMP_TO_LOG] :=\n{}", refind_conf_content);
 
-    if (auto res = cachyos::installer::install_packages({"refind-theme-nord"}, mountpoint, ctx.hostcache); !res) {
+    // its install script looks for the EFI system partition, which it does not find from inside the new system:
+    // whoever calls this puts the theme there
+    if (auto res = cachyos::installer::install_packages({"refind-theme-nord"}, mountpoint, ctx.hostcache, {.install_scripts = false}); !res) {
         return res;
     }
 
@@ -429,7 +431,8 @@ auto install_limine(const InstallContext& ctx, const TargetRoot& root) noexcept
     }
 
     // before probing other systems, which is slow and wasted if this fails
-    if (auto res = cachyos::installer::install_packages({"limine-mkinitcpio-hook"}, mountpoint, ctx.hostcache); !res) {
+    // its hook needs the kernels' parameters, which are written after it is installed; the entries are made then
+    if (auto res = cachyos::installer::install_packages({"limine-mkinitcpio-hook"}, mountpoint, ctx.hostcache, {.initramfs_hook = false}); !res) {
         return std::unexpected(fmt::format(FMT_COMPILE("failed to install limine-mkinitcpio-hook: {}"), res.error()));
     }
 
