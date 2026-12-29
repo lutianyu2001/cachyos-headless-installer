@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 // Small text files: read whole, changed line by line, written back.

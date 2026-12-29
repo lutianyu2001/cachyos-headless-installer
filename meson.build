@@ -1,6 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+# Modified by Tianyu (Sky) Lu in 2026: the licence is an SPDX expression.
+
 project('cachyos-installer', 'cpp',
         version: '0.13.1',
-        license: 'GPLv3',
+        license: 'GPL-3.0-only AND GPL-3.0-or-later',
         meson_version: '>=0.55.0',
         default_options: ['cpp_std=c++26',
                           'buildtype=debugoptimized',

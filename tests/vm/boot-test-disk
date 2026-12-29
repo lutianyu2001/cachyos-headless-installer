@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Starts the CachyOS installed on the test disk in a virtual machine and shows its state: what is mounted, what the
 # boot loader was given, which services failed. Types the passphrase of an encrypted disk when the machine starts, then
 # logs in on the login screen with the test password, unless the user is logged in already. Writes `unlock.ppm`

@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: existing partitions and datasets are mounted; nothing is formatted.
+
 #include "cachyos/disk.hpp"
 #include "detail/result.hpp"
 

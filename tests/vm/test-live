@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Starts a live system (the ISO of Linux Mint or CachyOS) in a virtual machine with the test disk, and installs
 CachyOS from it the way a person would: mounts the partition the program is on, runs cachyos-headless-installer,
 types the password (test), the passphrase of an encrypted disk (testtest) and answers yes. BOOT_ENTRY=first in the

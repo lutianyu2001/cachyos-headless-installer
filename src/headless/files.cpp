@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "headless/files.hpp"
 
 #include <fcntl.h>   // for open, O_WRONLY, O_CREAT, O_TRUNC, O_CLOEXEC

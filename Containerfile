@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Builds `cachyos-headless-installer` as one static program, which runs on any x86_64 Linux system:
 #   podman build --output <DIR> .
 # leaves it in `<DIR>` (with Docker: `docker build -f Containerfile --output <DIR> .`).

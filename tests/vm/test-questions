@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Goes through what cachyos-headless-installer asks before an install, on the test disk, as a person at a terminal
 meets it, and as a script without one does. No case lets an install start: each ends at `--check`, at a refusal or
 at an error, and the last thing checked is that the disk is as it was.

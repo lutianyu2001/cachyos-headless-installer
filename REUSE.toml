@@ -1,0 +1,12 @@
+version = 1
+
+# Modified by Tianyu (Sky) Lu in 2026: rewritten for the unattended install.
+[[annotations]]
+path = ["README.md", "README/README_CN.md"]
+SPDX-FileCopyrightText = ["Copyright (C) 2022-2024 Vladislav Nepogodin", "2026 Tianyu (Sky) Lu"]
+SPDX-License-Identifier = "GPL-3.0-only AND GPL-3.0-or-later"
+
+[[annotations]]
+path = ["SUPPLY_CHAIN.md"]
+SPDX-FileCopyrightText = "2026 Tianyu (Sky) Lu"
+SPDX-License-Identifier = "GPL-3.0-or-later"

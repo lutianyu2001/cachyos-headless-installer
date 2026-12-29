@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "headless/settings.hpp"
 
 #include <algorithm>   // for all_of, find, none_of

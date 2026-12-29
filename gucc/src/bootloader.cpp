@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: the firmware's boot entries stay; commented out `clear_bios_boot()`.
+
 #include "gucc/bootloader.hpp"
 #include "detail/initcpio_impl.hpp"
 #include "gucc/conf.hpp"

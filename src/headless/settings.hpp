@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 // The settings of an install, read from a TOML file: what the graphical installer lets one choose, and the

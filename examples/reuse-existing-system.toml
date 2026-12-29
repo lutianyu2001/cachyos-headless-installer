@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # An example with the choices of a real install: CachyOS beside another Linux that is installed already, whichever that
 # is. The computer goes on starting that system, and CachyOS uses its home directory, swap file and SSH host keys too.
 # The ids and the names are made up: put in your own, `lsblk -o NAME,SIZE,FSTYPE,UUID,PARTUUID` lists the ids.

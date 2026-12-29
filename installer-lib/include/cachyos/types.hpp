@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook`.
+
 #ifndef CACHYOS_INSTALLER_TYPES_HPP
 #define CACHYOS_INSTALLER_TYPES_HPP
 

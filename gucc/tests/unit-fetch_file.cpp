@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: compares with New-Cli-Installer's licence text in `LICENSES/`.
+
 #include "doctest_compatibility.h"
 
 #include "gucc/fetch_file.hpp"
@@ -13,7 +18,8 @@ using namespace std::string_view_literals;
 
 TEST_CASE("fetch file test")
 {
-    static constexpr std::string_view LICENSE_PATH = GUCC_TOP_DIR "/LICENSE";
+    // the file the URL below serves: the licence text of New-Cli-Installer
+    static constexpr std::string_view LICENSE_PATH = GUCC_TOP_DIR "/LICENSES/New-Cli-Installer-GPL-3.0-only.txt";
 
     SECTION("existing remote url, non existent fallback url")
     {

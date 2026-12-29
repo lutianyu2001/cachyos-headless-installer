@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 // What the install must leave as it is: the partition table, the firmware's boot entries, and the files in the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 // Which packages are installed: the command-line installer's own lists, with what the graphical installer

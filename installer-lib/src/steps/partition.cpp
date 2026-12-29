@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: the step mounts existing partitions and creates or formats none.
+
 #include "cachyos/disk.hpp"
 #include "cachyos/partition_planner.hpp"
 #include "cachyos/steps.hpp"

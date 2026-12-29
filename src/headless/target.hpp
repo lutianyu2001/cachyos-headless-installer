@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 // What the install will touch on this computer: the two partitions, the boot loader's place in the EFI system

@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Makes a disk image for trying `cachyos-headless-installer`: an EFI system partition with this computer's boot
 # files, a partition to install onto, which holds a stand-in for an old system, and a stand-in for another system
 # whose home directory and swap file the install keeps. It also makes SSH host keys for the install: one in

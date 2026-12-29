@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "headless/others.hpp"
 #include "headless/files.hpp"
 #include "headless/messages.hpp"

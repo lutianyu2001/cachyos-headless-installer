@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Settings of an install, in TOML: copy this file, put in your values, and give the copy's path to
 # `cachyos-headless-installer`. A setting that is left out has the value shown here; `root`, `esp`, `host_name`
 # and `user_name` have none, and are asked for as the install starts when the file leaves them out.

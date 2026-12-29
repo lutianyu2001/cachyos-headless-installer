@@ -1,3 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+# Modified by Tianyu (Sky) Lu in 2026: added `COS_BUILD_STATIC`, which links the program as one static binary.
+
 # Set a default build type if none was specified
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   message(STATUS "Setting build type to 'RelWithDebInfo' as none was specified.")

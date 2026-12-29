@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 // A signal that asks the program to end (the terminal's Ctrl+C, `kill`) does not end it on the spot: it is
