@@ -1,6 +1,0 @@
-[wrap-git]
-url = https://github.com/marzer/tomlplusplus.git
-revision = 7807a314ad1c0c9c227d9dbd68f23f187163372e
-
-[provide]
-tomlplusplus = tomlplusplus_dep

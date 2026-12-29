@@ -1,8 +1,0 @@
-[wrap-git]
-url = https://github.com/simdjson/simdjson.git
-revision = fbe955e9a449c6bbeae69aacfa995795f2100791
-
-patch_directory = simdjson
-
-[provide]
-simdjson = simdjson_dep

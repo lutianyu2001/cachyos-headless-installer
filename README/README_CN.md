@@ -194,7 +194,6 @@ This repository includes the following third-party code, which remains under its
 |------|-------------|---------|-----------|----------|
 | [New-Cli-Installer](https://github.com/CachyOS/New-Cli-Installer) | Forked from | [GPL-3.0-only](../LICENSES/New-Cli-Installer-GPL-3.0-only.txt) | Copyright (C) 2022-2024 Vladislav Nepogodin | Yes |
 | [CPM.cmake](https://github.com/cpm-cmake/CPM.cmake) | Copied into `cmake/CPM.cmake` | [MIT](../LICENSES/CPM.cmake-MIT.txt) | Copyright (c) 2019-2022 Lars Melchior and contributors | No |
-| [Meson WrapDB](https://github.com/mesonbuild/wrapdb) | Vendored in `subprojects/packagefiles/spdlog` | [MIT](../subprojects/packagefiles/spdlog/LICENSE.build) | Copyright (c) 2021 The Meson development team | No |
 
 All other code in this repository, including changes made to the code 
 above, is licensed under the GNU General Public License, Version 3. The commit history of 

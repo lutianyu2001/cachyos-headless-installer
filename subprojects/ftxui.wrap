@@ -1,8 +1,0 @@
-[wrap-git]
-url = https://github.com/vnepogodin/ftxui.git
-revision = c1e0b1197b7c1825b61f8cddd5491df507769ada
-
-patch_directory = ftxui
-
-[provide]
-ftxui = ftxui_dep
