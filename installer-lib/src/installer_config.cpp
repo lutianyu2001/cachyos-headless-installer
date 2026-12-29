@@ -616,6 +616,7 @@ auto installer_config_to_inputs(const InstallerConfig& cfg) noexcept
     inputs.ctx.disable_os_prober     = !cfg.os_prober;
     inputs.ctx.netinstall_groups     = cfg.netinstall_groups;
     inputs.ctx.post_install_script   = cfg.post_install.value_or("");
+    inputs.ctx.post_install_hook     = cfg.post_install_hook;
 
     const auto& console_keymap = cfg.console_keymap ? cfg.console_keymap : cfg.xkbmap;
     if (console_keymap) {

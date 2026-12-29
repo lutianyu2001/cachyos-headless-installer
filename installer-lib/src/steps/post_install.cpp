@@ -12,12 +12,14 @@
 namespace cachyos::installer::steps {
 
 auto post_install(const InstallContext& ctx) noexcept -> std::expected<void, std::string> {
-    if (ctx.post_install_script.empty()) {
-        return {};
+    if (!ctx.post_install_script.empty()) {
+        spdlog::info("Running post-install script: {}", ctx.post_install_script);
+        if (!gucc::utils::exec_checked(std::vector{ctx.post_install_script, ctx.mountpoint})) {
+            return std::unexpected(fmt::format(FMT_COMPILE("post-install script failed: {}"), ctx.post_install_script));
+        }
     }
-    spdlog::info("Running post-install script: {}", ctx.post_install_script);
-    if (!gucc::utils::exec_checked(std::vector{ctx.post_install_script, ctx.mountpoint})) {
-        return std::unexpected(fmt::format(FMT_COMPILE("post-install script failed: {}"), ctx.post_install_script));
+    if (ctx.post_install_hook) {
+        return ctx.post_install_hook(ctx.mountpoint);
     }
     return {};
 }

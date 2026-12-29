@@ -177,7 +177,7 @@ auto plan_steps(const InstallContext& ctx) noexcept -> std::vector<StepId> {
         StepId::EnableServices,
         StepId::FinalValidation,
     });
-    if (!ctx.post_install_script.empty()) {
+    if (!ctx.post_install_script.empty() || ctx.post_install_hook) {
         plan.push_back(StepId::PostInstall);
     }
     plan.append_range(std::initializer_list{StepId::BtrfsSnapshot, StepId::Cleanup});

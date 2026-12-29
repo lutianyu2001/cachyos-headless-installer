@@ -11,6 +11,7 @@
 #include "gucc/zfs_types.hpp"
 
 #include <cstdint>      // for int32_t
+#include <expected>     // for expected
 #include <functional>   // for function
 #include <optional>     // for optional
 #include <string>       // for string
@@ -195,6 +196,9 @@ struct InstallContext {
 
     /// Host script run while the target is still mounted.
     std::string post_install_script;
+
+    /// Called while the target is still mounted, with its mountpoint, after `post_install_script`.
+    std::function<std::expected<void, std::string>(const std::string&)> post_install_hook;
 };
 
 /// Progress event types reported by library operations.

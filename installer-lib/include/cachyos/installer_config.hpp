@@ -7,6 +7,7 @@
 
 #include <cstdint>      // for int32_t
 #include <expected>     // for expected
+#include <functional>   // for function
 #include <optional>     // for optional
 #include <string>       // for string
 #include <string_view>  // for string_view
@@ -117,6 +118,10 @@ struct InstallerConfig {
 
     // Post-install
     std::optional<std::string> post_install{};
+
+    /// Called while the target is still mounted, with its mountpoint. Set by a program that builds the config
+    /// itself: a config file has no key for it.
+    std::function<std::expected<void, std::string>(const std::string&)> post_install_hook{};
 };
 
 /// Parses installer configuration from JSON string content.
