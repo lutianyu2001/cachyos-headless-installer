@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: `base` is installed before the other packages.
+
 #include "gucc/install.hpp"
 #include "gucc/error.hpp"
 #include "gucc/file_utils.hpp"
@@ -25,6 +30,7 @@ using namespace std::string_view_literals;
 namespace {
 
 static constexpr auto kTargetPacmanConf = "/tmp/cachyos-installer-pacman.conf"sv;
+constexpr auto kBasePackage             = "base"sv;
 
 // pacstrap carries only the arch mirrorlist over
 constexpr std::array kRankedMirrorlists{"cachyos-mirrorlist"sv, "cachyos-v3-mirrorlist"sv, "cachyos-v4-mirrorlist"sv};
@@ -85,6 +91,14 @@ auto install_base(const InstallConfig& config) noexcept -> Result<void> {
     if (auto res = file_utils::create_directories(utils::target_path(mountpoint, "/etc"sv)); !res) {
         return res;
     }
+    // where it is a subvolume of its own it is there already, with the mode of any new directory
+    if (const std::filesystem::path var_tmp{utils::target_path(mountpoint, "/var/tmp"sv)}; std::filesystem::exists(var_tmp)) {
+        std::error_code ec{};
+        std::filesystem::permissions(var_tmp, std::filesystem::perms::all | std::filesystem::perms::sticky_bit, ec);
+        if (ec) {
+            return make_error(ErrorCode::FileIo, FMT_COMPILE("cannot set the mode of '{}': {}"), var_tmp.string(), ec.message());
+        }
+    }
 
     // 2. Set console keymap (needed for mkinitcpio hook)
     spdlog::info("Setting up vconsole");
@@ -106,7 +120,15 @@ auto install_base(const InstallConfig& config) noexcept -> Result<void> {
     if (auto res = gucc::initcpio::install_deferral_hook(mountpoint); !res) {
         return res;
     }
-    if (!gucc::utils::run_pacstrap(mountpoint, config.packages, kTargetPacmanConf, config.hostcache)) {
+    // The install scripts of other packages count on what `base` brings (`vercmp`, `/etc/os-release`), which is
+    // there only once a transaction has ended: `base` gets one of its own.
+    if (!gucc::utils::run_pacstrap(mountpoint, kBasePackage, kTargetPacmanConf, config.hostcache)) {
+        return make_error(ErrorCode::SubprocessFailed, "pacstrap failed");
+    }
+    const auto others = utils::make_split_view(config.packages, ' ')
+        | std::ranges::views::filter([](std::string_view name) { return name != kBasePackage; })
+        | std::ranges::to<std::vector<std::string_view>>();
+    if (!others.empty() && !gucc::utils::run_pacstrap(mountpoint, utils::join(others, ' '), kTargetPacmanConf, config.hostcache)) {
         return make_error(ErrorCode::SubprocessFailed, "pacstrap failed");
     }
 
