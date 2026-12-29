@@ -134,7 +134,13 @@ host_name = "cachy"
 
 ## 测试
 
-单元测试使用 `-DCOS_INSTALLER_BUILD_TESTS=ON` 构建，并由 `ctest` 运行。完整安装会在一张磁盘映像上试运行，随后由虚拟机启动该映像：
+运行单元测试：
+
+```sh
+podman build --target test .
+```
+
+完整安装会在一张磁盘映像上试运行，随后由虚拟机启动该映像：
 
 ```sh
 sudo tests/vm/make-test-disk <DIR> <INSTALLER>

@@ -142,8 +142,13 @@ where the file that extends it is.
 
 ## Testing
 
-The unit tests are built with `-DCOS_INSTALLER_BUILD_TESTS=ON` and run by `ctest`. A whole install is tried on a
-disk image, which a virtual machine then starts:
+The unit tests:
+
+```sh
+podman build --target test .
+```
+
+A whole install is tried on a disk image, which a virtual machine then starts:
 
 ```sh
 sudo tests/vm/make-test-disk <DIR> <INSTALLER>
