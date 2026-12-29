@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Settings of an install, in TOML: copy this file, put in your values, and give the copy's path to
-# `cachyos-headless-installer`. A setting that is left out has the value shown here; `root`, `esp`, `host_name`
+# cachyos-headless-installer. A setting that is left out has the value shown here; `root`, `esp`, `host_name`
 # and `user_name` have none, and are asked for as the install starts when the file leaves them out.
 
 # Other settings files this one builds on, each named from where this file is: one, or a list such as
@@ -12,7 +12,7 @@
 
 # The partition that is formatted and installed onto, and the EFI system partition, which only gets CachyOS's boot
 # loader. Each as `PARTUUID=<...>`, which `lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID` lists, or as a device such as
-# `/dev/nvme0n1p5`. Both have to be on one disk.
+# /dev/nvme0n1p5. Both have to be on one disk.
 root = "PARTUUID="
 esp = "PARTUUID="
 
@@ -74,7 +74,7 @@ boot_entry = "last"
 additional_package_groups = []
 # more packages installed with the system, from CachyOS's repositories
 additional_packages = []
-# Packages that would be installed and are left out. The firewall is `ufw`, with `ufw-extras`: to have another
+# Packages that would be installed and are left out. The firewall is ufw, with ufw-extras: to have another
 # one, leave both out here and name the other one above (`"firewalld"`, which is then the one turned on).
 excluded_packages = []
 # The SSH host keys, so that other computers go on recognising this one: the private keys themselves, one after
@@ -86,6 +86,6 @@ ssh_host_keys = ""
 root_uuid = ""
 # added to the kernel's command line, for hardware that does not start without them
 kernel_parameters = ""
-# Lines added to `/etc/fstab`, for file systems that exist already: a home directory that is kept, a data disk.
+# Lines added to /etc/fstab, for file systems that exist already: a home directory that is kept, a data disk.
 # Their directories are made. The first user has the id 1000.
 fstab = ""

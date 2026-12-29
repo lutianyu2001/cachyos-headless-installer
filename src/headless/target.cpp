@@ -58,7 +58,7 @@ auto partition(std::string_view name, const std::string& value) noexcept -> std:
     std::error_code failed{};
     const auto device = fs::canonical(link, failed);
     if (failed || !is_block_device(device.string()) || asked({"lsblk", "-dno", "TYPE", device.string()}) != "part"sv) {
-        return std::unexpected(fmt::format("`{}`: not a partition: `{}`", name, value));
+        return std::unexpected(fmt::format("`{}`: not a partition: {}", name, value));
     }
     return device.string();
 }
@@ -120,7 +120,7 @@ auto ssh_keys_of(const Settings& settings) noexcept -> std::expected<std::string
         const auto file = named.starts_with('/') ? std::string{named} : fmt::format("{}/{}", settings.ssh_host_keys_directory, named);
         std::error_code failed{};
         if (!fs::is_regular_file(file, failed)) {
-            return std::unexpected(fmt::format("`ssh_host_keys`: no such file: `{}`", file));
+            return std::unexpected(fmt::format("`ssh_host_keys`: no such file: {}", file));
         }
         keys += read_file(file);
         keys += '\n';
@@ -157,7 +157,7 @@ WorkDirectory::~WorkDirectory() {
     }
     // never through a mount that is still there, into somebody's files
     if (!mounted_below(m_path).empty()) {
-        warning(fmt::format("could not unmount everything below `{}`: it is left there", m_path));
+        warning(fmt::format("could not unmount everything below \"{}\": it is left there", m_path));
         return;
     }
     std::error_code failed{};
@@ -167,7 +167,7 @@ WorkDirectory::~WorkDirectory() {
 auto boot_entry(const Target& target, std::string_view loader) noexcept -> std::string {
     const auto entries = run({"efibootmgr", "-v"}, {.quiet = true}).output;
     for (const auto line : lines_of(entries)) {
-        // `Boot0001* CachyOS	HD(1,GPT,<PARTUUID>,...)/File(\EFI\cachyos\grubx64.efi)`
+        // Boot0001* CachyOS	HD(1,GPT,<PARTUUID>,...)/File(\EFI\cachyos\grubx64.efi)
         if (line.size() >= 8 && line.starts_with("Boot"sv) && holds_text(line, target.esp_partuuid) && holds_text(line, loader)) {
             const auto number = line.substr(4, 4);
             if (std::ranges::all_of(number, [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; })) {
@@ -183,7 +183,7 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
 
     struct utsname machine{};
     if (::uname(&machine) != 0 || std::string_view{machine.machine} != "x86_64"sv) {
-        return wrong(fmt::format("CachyOS is for `x86_64`, this computer is `{}`", machine.machine));
+        return wrong(fmt::format("CachyOS is for x86_64, this computer is {}", machine.machine));
     }
     std::error_code failed{};
     if (!fs::is_directory("/sys/firmware/efi", failed)) {
@@ -191,7 +191,7 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
     }
     for (const auto command : {"lsblk"sv, "findmnt"sv, "blkid"sv, "sfdisk"sv, "efibootmgr"sv, "mount"sv, "umount"sv, "tar"sv}) {
         if (!installed(command)) {
-            return wrong(fmt::format("`{}` is not installed", command));
+            return wrong(fmt::format("\"{}\" is not installed", command));
         }
     }
 
@@ -214,20 +214,20 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
     }
     target.disk_dev = "/dev/" + asked({"lsblk", "-dno", "PKNAME", target.root_dev});
     if (target.disk_dev != "/dev/" + asked({"lsblk", "-dno", "PKNAME", target.esp_dev})) {
-        return wrong(fmt::format("`{}` and `{}` are on different disks", target.root_dev, target.esp_dev));
+        return wrong(fmt::format("\"{}\" and \"{}\" are on different disks", target.root_dev, target.esp_dev));
     }
     if (asked({"blkid", "-p", "-s", "TYPE", "-o", "value", target.esp_dev}) != "vfat"sv) {
-        return wrong(fmt::format("`{}` is not an EFI system partition (no FAT file system)", target.esp_dev));
+        return wrong(fmt::format("\"{}\" is not an EFI system partition (no FAT file system)", target.esp_dev));
     }
     if (asked({"lsblk", "-dno", "PARTTYPE", target.esp_dev}) != kEspType) {
-        return wrong(fmt::format("`{}` is not an EFI system partition (by its type in the partition table)", target.esp_dev));
+        return wrong(fmt::format("\"{}\" is not an EFI system partition (by its type in the partition table)", target.esp_dev));
     }
     if (run({"findmnt", "-rn", "-S", target.root_dev}, {.quiet = true}).ok()) {
-        return wrong(fmt::format("`{}` is mounted: unmount it first", target.root_dev));
+        return wrong(fmt::format("\"{}\" is mounted: unmount it first", target.root_dev));
     }
     for (const auto line : lines_of(read_file("/proc/swaps"))) {
         if (line.starts_with(target.root_dev + " ") || line.starts_with(target.root_dev + "\t")) {
-            return wrong(fmt::format("`{}` is in use as swap", target.root_dev));
+            return wrong(fmt::format("\"{}\" is in use as swap", target.root_dev));
         }
     }
 
@@ -237,10 +237,10 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
                          "the pool"s);
         }
         if (fs::is_directory(fmt::format("/proc/spl/kstat/zfs/{}", kPool), failed)) {
-            return wrong(fmt::format("a ZFS pool named `{}` is in use on this system: export it first", kPool));
+            return wrong(fmt::format("a ZFS pool named \"{}\" is in use on this system: export it first", kPool));
         }
     } else if (settings.encrypt_root && fs::exists(fmt::format("/dev/mapper/{}", kMapper), failed)) {
-        return wrong(fmt::format("an encrypted device is open as `{}` on this system, the name the installer gives the "
+        return wrong(fmt::format("an encrypted device is open as \"{}\" on this system, the name the installer gives the "
                                  "new one",
             kMapper));
     }
@@ -258,7 +258,7 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
 
     const WorkDirectory work{};
     if (!work.made()) {
-        return wrong("could not make a directory under `/run`: is this run as root?"s);
+        return wrong("could not make a directory under \"/run\": is this run as root?"s);
     }
 
     // what the partition holds now, for whoever confirms
@@ -308,7 +308,7 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
         const auto mounted = work.path() + "/esp";
         fs::create_directory(mounted, failed);
         if (!run({"mount", "-o", "ro", "-t", "vfat", target.esp_dev, mounted}).ok()) {
-            return wrong(fmt::format("could not mount `{}` to see how much room it has", target.esp_dev));
+            return wrong(fmt::format("could not mount \"{}\" to see how much room it has", target.esp_dev));
         }
         struct statvfs room{};
         const bool measured = ::statvfs(mounted.c_str(), &room) == 0;
@@ -316,7 +316,7 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
         const auto free = measured ? (room.f_bavail * room.f_frsize) >> 20U : 0;
         const auto need = static_cast<unsigned long>(target.kernel_space) * settings.kernels.size();
         if (free < need) {
-            return wrong(fmt::format("`{}` has {} MiB free; `{}` keeps the kernels there, about {} MiB: "
+            return wrong(fmt::format("\"{}\" has {} MiB free; {} keeps the kernels there, about {} MiB: "
                                      "`boot_loader = \"grub\"` does not",
                 target.esp_dev, free, settings.boot_loader, need));
         }
@@ -332,13 +332,13 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
 }
 
 void show_plan(const Settings& settings, const Target& target) noexcept {
-    msg2(fmt::format("format and install onto: `{}` ({}, now: {})", target.root_dev, target.size, target.holds));
-    msg2(fmt::format("as: `{}`{}", settings.root_file_system, settings.encrypt_root ? ", encrypted" : ""));
-    msg2(fmt::format("boot loader (`{}`) into: `{}` (EFI system partition){}{}", settings.boot_loader, target.esp_dev,
+    msg2(fmt::format("format and install onto: {} ({}, now: {})", target.root_dev, target.size, target.holds));
+    msg2(fmt::format("as: {}{}", settings.root_file_system, settings.encrypt_root ? ", encrypted" : ""));
+    msg2(fmt::format("boot loader ({}) into: {} (EFI system partition){}{}", settings.boot_loader, target.esp_dev,
         target.kernel_space != 0 ? ", with the kernels" : "",
-        target.fallback.empty() ? "" : ", and as `EFI/Boot/bootx64.efi`"));
+        target.fallback.empty() ? "" : ", and as \"EFI/Boot/bootx64.efi\""));
     if (!target.stale.empty()) {
-        warning(fmt::format("the firmware's entry `Boot{0}` starts the GRUB of the system that is there now, which the "
+        warning(fmt::format("the firmware's entry Boot{0} starts the GRUB of the system that is there now, which the "
                             "install leaves without a system: remove the entry afterwards with `efibootmgr -b {0} -B`",
             target.stale));
     }
@@ -350,16 +350,16 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     } else if (target.entry.empty()) {
         entry_plan = "one is added, last in the boot order";
     } else {
-        entry_plan = fmt::format("`Boot{}` is there already, the boot order stays", target.entry);
+        entry_plan = fmt::format("Boot{} is there already, the boot order stays", target.entry);
     }
     msg2(fmt::format("boot entry of the firmware: {}", entry_plan));
-    msg2(fmt::format("left as it is: everything else on `{}`", target.disk_dev));
+    msg2(fmt::format("left as it is: everything else on \"{}\"", target.disk_dev));
 
     std::string kernels{};
     for (const auto& kernel : settings.kernels) {
-        kernels += fmt::format("{}`{}`", kernels.empty() ? "" : ", ", kernel);
+        kernels += fmt::format("{}{}", kernels.empty() ? "" : ", ", kernel);
     }
-    msg2(fmt::format("the system: desktop `{}`, {}, `{}`, `{}`, host `{}`, user `{}` (`{}`)", settings.desktop, kernels,
+    msg2(fmt::format("the system: desktop {}, {}, {}, {}, host {}, user {} ({})", settings.desktop, kernels,
         settings.locale, settings.timezone, settings.host_name, settings.user_name, settings.user_shell));
     if (!target.ssh_keys.empty()) {
         msg2(fmt::format("SSH host keys: the {} given", count(target.ssh_keys, "-----BEGIN "sv)));

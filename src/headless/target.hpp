@@ -23,7 +23,7 @@ struct Target {
     std::string root_dev{};
     std::string esp_dev{};
     std::string disk_dev{};
-    // the root partition's size as `lsblk` prints it, and what it holds now, for whoever confirms
+    // the root partition's size as lsblk prints it, and what it holds now, for whoever confirms
     std::string size{};
     std::string holds{};
     // The UUID the new file system gets: the one the partition's file system has now, so that another system's

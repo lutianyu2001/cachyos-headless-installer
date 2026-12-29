@@ -116,7 +116,7 @@ keys/host-keys
         const File file{"rooot = \"/dev/vda2\"\n"};
         const auto settings = headless::load_settings(file.path());
         REQUIRE_FALSE(settings.has_value());
-        CHECK(settings.error().contains("no setting is named `rooot`"));
+        CHECK(settings.error().contains("no setting is named \"rooot\""));
         CHECK(settings.error().contains("line 1"));
     }
     SECTION("a value of the wrong kind")
@@ -170,7 +170,7 @@ TEST_CASE("a settings file extends others")
     {
         directory.file("laptop.toml", "extends = \"common.toml\"\nhost_name = \"laptop\"\ndesktop = \"kde\"\n");
         directory.file("server.toml", "extends = \"common.toml\"\nhost_name = \"server\"\ndesktop = \"none\"\nuser_shell = \"/usr/bin/zsh\"\n");
-        // what both extend comes after both, though `laptop.toml` names it first
+        // what both extend comes after both, though laptop.toml names it first
         directory.file("common.toml", "host_name = \"common\"\nuser_shell = \"/usr/bin/fish\"\ntimezone = \"Europe/Berlin\"\n");
         const auto settings = headless::load_settings(directory.file("both.toml", "extends = [\"laptop.toml\", \"server.toml\"]\n"));
         REQUIRE(settings.has_value());
@@ -217,8 +217,8 @@ TEST_CASE("a settings file extends others")
         CHECK(refused("extends = \"back.toml\"\n").contains("in turn extends this file"));
         // a mistake in an extended file is reported with that file's name
         directory.file("wrong.toml", "dekstop = \"kde\"\n");
-        CHECK(refused("extends = \"wrong.toml\"\n").contains("wrong.toml`, line 1: no setting is named `dekstop`"));
-        // `first.toml` before `second.toml` as listed, and after it since `second.toml` extends it
+        CHECK(refused("extends = \"wrong.toml\"\n").contains("wrong.toml\", line 1: no setting is named \"dekstop\""));
+        // first.toml before second.toml as listed, and after it since second.toml extends it
         directory.file("first.toml", "desktop = \"kde\"\n");
         directory.file("second.toml", "extends = \"first.toml\"\n");
         CHECK(refused("extends = [\"first.toml\", \"second.toml\"]\n").contains("cannot be put in one order"));

@@ -51,7 +51,7 @@ auto fail(std::string_view text) noexcept -> int {
     return 1;
 }
 
-// The SSH host keys, a file each, named by its kind as `sshd` wants them, with its public half.
+// The SSH host keys, a file each, named by its kind as sshd wants them, with its public half.
 auto write_ssh_keys(const std::string& keys, const std::string& directory) noexcept -> std::expected<void, std::string> {
     std::error_code failed{};
     fs::create_directories(directory, failed);
@@ -61,10 +61,10 @@ auto write_ssh_keys(const std::string& keys, const std::string& directory) noexc
     const auto finish = [&]() -> std::expected<void, std::string> {
         const auto file = fmt::format("{}/key{}", directory, ++number);
         if (!write_file(file, key, 0600)) {
-            return std::unexpected(fmt::format("could not write `{}`", file));
+            return std::unexpected(fmt::format("could not write \"{}\"", file));
         }
         key.clear();
-        // `256 SHA256:... comment (ED25519)`
+        // 256 SHA256:... comment (ED25519)
         const auto described = run({"ssh-keygen", "-l", "-f", file}, {.quiet = true}).output;
         const auto open      = described.rfind('(');
         if (open == std::string::npos || !described.ends_with(')')) {
@@ -108,35 +108,35 @@ auto has_variant(std::string_view layout, std::string_view variant) noexcept -> 
     return false;
 }
 
-// `pacstrap` and `arch-chroot` would mount the firmware's variables into the new system, where the boot loaders'
+// pacstrap and arch-chroot would mount the firmware's variables into the new system, where the boot loaders'
 // install commands write boot entries. They are given the new system without them, among the mounts of this
-// install alone. `refind-install`, which runs outside the new system, is kept from trying to write one, which it
+// install alone. refind-install, which runs outside the new system, is kept from trying to write one, which it
 // would report as a problem of the install.
 auto without_firmware_variables(const std::string& shared, bool refind) noexcept -> std::expected<void, std::string> {
     constexpr auto test = "[[ -d '$1/sys/firmware/efi/efivars' ]]"sv;
     // The changed copies go into a file system of their own: programs may not be run from where `shared` is
-    // (`/run` is mounted `noexec`). It is gone with the mounts of this install.
+    // (/run is mounted `noexec`). It is gone with the mounts of this install.
     const auto copies = shared + "/tools";
     std::error_code failed{};
     fs::create_directories(copies, failed);
     if (::mount("tmpfs", copies.c_str(), "tmpfs", 0, "mode=755") != 0) {
-        return std::unexpected("could not make a place for the changed `pacstrap` and `arch-chroot`"s);
+        return std::unexpected("could not make a place for the changed pacstrap and arch-chroot"s);
     }
     for (const auto tool : {"pacstrap"sv, "arch-chroot"sv}) {
         const auto original = fmt::format("/usr/bin/{}", tool);
         auto script         = read_file(original);
         const auto at       = script.find(test);
         if (at == std::string::npos) {
-            return std::unexpected(fmt::format("`{}` is not as expected: cannot keep it from the firmware's variables", tool));
+            return std::unexpected(fmt::format("\"{}\" is not as expected: cannot keep it from the firmware's variables", tool));
         }
         script.replace(at, test.size(), "false");
         if (script.contains(test) || !script.contains("chroot_maybe_add_mount \"false\""sv)) {
-            return std::unexpected(fmt::format("`{}` is not as expected: cannot keep it from the firmware's variables", tool));
+            return std::unexpected(fmt::format("\"{}\" is not as expected: cannot keep it from the firmware's variables", tool));
         }
         const auto changed = fmt::format("{}/{}", copies, tool);
         if (!write_file(changed, script, 0755) || ::chmod(changed.c_str(), 0755) != 0
             || ::mount(changed.c_str(), original.c_str(), nullptr, MS_BIND, nullptr) != 0) {
-            return std::unexpected(fmt::format("could not put the changed `{}` in place", tool));
+            return std::unexpected(fmt::format("could not put the changed \"{}\" in place", tool));
         }
     }
     if (refind) {
@@ -145,13 +145,13 @@ auto without_firmware_variables(const std::string& shared, bool refind) noexcept
         auto script         = read_file(original);
         const auto at       = script.find(call);
         if (at == std::string::npos || script.find(call, at + 1) != std::string::npos) {
-            return std::unexpected("`refind-install` is not as expected: cannot keep it from writing a boot entry"s);
+            return std::unexpected("refind-install is not as expected: cannot keep it from writing a boot entry"s);
         }
         script.replace(at, call.size(), "\n");
         const auto changed = copies + "/refind-install";
         if (!write_file(changed, script, 0755) || ::chmod(changed.c_str(), 0755) != 0
             || ::mount(changed.c_str(), original.c_str(), nullptr, MS_BIND, nullptr) != 0) {
-            return std::unexpected("could not put the changed `refind-install` in place"s);
+            return std::unexpected("could not put the changed refind-install in place"s);
         }
     }
     return {};
@@ -174,17 +174,17 @@ auto make_ready(const Prepared& prepared, const std::string& shared, bool live_m
     std::vector<std::string> pacman{"pacman", "--noconfirm", "--needed"};
     std::error_code failed{};
     if (!live_medium) {
-        // the image has no machine id, which `systemd-tmpfiles` takes for a system not yet set up
+        // the image has no machine id, which systemd-tmpfiles takes for a system not yet set up
         if (!write_file("/etc/machine-id", random_hex() + "\n")) {
-            return fail("could not write `/etc/machine-id` in the environment of the install");
+            return fail("could not write \"/etc/machine-id\" in the environment of the install");
         }
         // a root file system of this program's own is brought up to date as a whole
         pacman.emplace_back("-Syu");
     } else {
         pacman.emplace_back("-Sy");
-        // A live system started from an ISO has no kernel in `/boot`, so the hook that builds its initial
+        // A live system started from an ISO has no kernel in /boot, so the hook that builds its initial
         // ramdisks again after these packages fails, with errors that read as the install's own. It never starts
-        // from them: this run of `pacman` leaves that hook out. `--hookdir` takes the place of the configured
+        // from them: this run of pacman leaves that hook out. `--hookdir` takes the place of the configured
         // directories, so they are given again.
         const auto hooks = shared + "/hooks";
         fs::create_directories(hooks, failed);
@@ -199,7 +199,7 @@ auto make_ready(const Prepared& prepared, const std::string& shared, bool live_m
     pacman.insert(pacman.end(), kPrograms.begin(), kPrograms.end());
     msg2("installing the programs the install calls");
     if (!run(pacman, {.show = true}).ok()) {
-        return fail("`pacman` could not install the programs the install calls");
+        return fail("pacman could not install the programs the install calls");
     }
 
     msg2("working out the packages");
@@ -207,7 +207,7 @@ auto make_ready(const Prepared& prepared, const std::string& shared, bool live_m
         return fail(written.error());
     }
     if (!settings.keymap_variant.empty() && !has_variant(settings.keymap, settings.keymap_variant)) {
-        return fail(fmt::format("`keymap_variant`: the keyboard layout `{}` has no variant `{}`", settings.keymap, settings.keymap_variant));
+        return fail(fmt::format("`keymap_variant`: the keyboard layout \"{}\" has no variant \"{}\"", settings.keymap, settings.keymap_variant));
     }
     if (!prepared.target.ssh_keys.empty()) {
         if (auto written = write_ssh_keys(prepared.target.ssh_keys, shared + "/ssh"); !written) {
@@ -232,7 +232,7 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     }
     // the installer mounts the new system there; something else may be mounted there now
     if (::chdir("/") != 0) {
-        return fail("could not change to `/`");
+        return fail("could not change to \"/\"");
     }
     if (run({"mountpoint", "-q", "/mnt"}).ok()) {
         static_cast<void>(run({"umount", "-R", "-l", "/mnt"}, {.show = true}));

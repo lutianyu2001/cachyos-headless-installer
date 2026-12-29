@@ -39,7 +39,7 @@ boot loader is written to the EFI system partition; other systems on the disk st
 
 Usage:
   cachyos-headless-installer <SETTINGS>           asks what is missing, shows the plan, and installs once both
-                                                  questions are answered with `yes`
+                                                  questions are answered with \"yes\"
   cachyos-headless-installer --yes <SETTINGS>     installs without the two questions
   cachyos-headless-installer --check <SETTINGS>   checks the settings and the partitions, changes nothing
 
@@ -52,7 +52,7 @@ started in UEFI mode, with a connection to the internet.
 )";
 
 constexpr auto kLog = "/var/log/cachyos-headless-installer.log"sv;
-// what `pacman` says when a mirror fails in the middle of the downloads, or serves a database it is updating
+// what pacman says when a mirror fails in the middle of the downloads, or serves a database it is updating
 constexpr auto kDownloadFailures = {"failed retrieving file"sv, "download library error"sv, "failed to synchronize all databases"sv};
 
 // what an install that was cut short leaves open in the kernel, and a kernel module loaded for the install
@@ -107,7 +107,7 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
 
     const int log = ::open(std::string{kLog}.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (log < 0) {
-        error(fmt::format("could not write the log `{}`", kLog));
+        error(fmt::format("could not write the log \"{}\"", kLog));
         return 1;
     }
     const auto stopped = [&](std::string_view why) {
@@ -126,7 +126,7 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
         return stopped("the ZFS kernel module does not load");
     }
     if (settings.root_file_system != "zfs"sv && settings.encrypt_root && !kernel.load("dm_crypt")) {
-        return stopped("the kernel module for encrypted devices (`dm_crypt`) does not load");
+        return stopped("the kernel module for encrypted devices (dm_crypt) does not load");
     }
     const auto& shared = (*environment)->shared();
     if ((*environment)->run([&] { return make_ready(prepared, shared, (*environment)->direct()); }) != 0) {
@@ -170,7 +170,7 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
         msg2("the partition table, the boot entries and the other systems' boot files are as they were");
     }
     if (status != 0) {
-        return stopped(fmt::format("the install did not finish, see `{}`. It can be run again.", kLog));
+        return stopped(fmt::format("the install did not finish, see \"{}\". It can be run again.", kLog));
     }
 
     const auto entry = set_boot_entry(prepared);
@@ -178,7 +178,7 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
         return stopped(entry.error());
     }
     ::close(log);
-    msg(fmt::format("Done. CachyOS is installed on `{}`", target.root_dev));
+    msg(fmt::format("Done. CachyOS is installed on \"{}\"", target.root_dev));
     if (entry->empty()) {
         msg2("the firmware has no boot entry for it: start it from another system's boot menu");
     } else if (first_boot_entry() != *entry) {
@@ -213,7 +213,7 @@ int main(int argc, char** argv) {
         } else if (argument == "--cache-dir"sv && i + 1 < argc) {
             cache = argv[++i];
         } else if (argument.starts_with('-') || !settings_file.empty()) {
-            error(fmt::format("unknown option `{}` (see `--help`)", argument));
+            error(fmt::format("unknown option \"{}\" (see `--help`)", argument));
             return 1;
         } else {
             settings_file = argument;
@@ -229,14 +229,14 @@ int main(int argc, char** argv) {
             error("this has to run as root");
             return 1;
         }
-        // by its own path: `sudo` looks a bare name up elsewhere than the shell did
+        // by its own path: sudo looks a bare name up elsewhere than the shell did
         std::error_code failed{};
         auto self = fs::read_symlink("/proc/self/exe", failed).string();
         std::vector<char*> again{const_cast<char*>("sudo"), const_cast<char*>("--"), failed ? argv[0] : self.data()};  // NOLINT(cppcoreguidelines-pro-type-const-cast)
         again.insert(again.end(), argv + 1, argv + argc);
         again.push_back(nullptr);
         ::execvp("sudo", again.data());
-        error("could not start `sudo`");
+        error("could not start sudo");
         return 1;
     }
 

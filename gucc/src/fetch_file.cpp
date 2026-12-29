@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: a `file://` URL is read as a local file.
+// Modified by Tianyu (Sky) Lu in 2026: a file:// URL is read as a local file.
 
 #include "gucc/fetch_file.hpp"
 #include "gucc/file_utils.hpp"
@@ -22,7 +22,7 @@ namespace gucc::fetch {
 auto fetch_file(std::string_view url) noexcept -> std::optional<std::string> {
     using namespace std::chrono_literals;
 
-    // a local file is read as one: a curl built for HTTP alone has no `file://`
+    // a local file is read as one: a curl built for HTTP alone has no file://
     static constexpr auto FILE_URL_PREFIX = "file://"sv;
     if (url.starts_with(FILE_URL_PREFIX)) {
         const auto path = url.substr(FILE_URL_PREFIX.size());

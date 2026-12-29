@@ -130,7 +130,7 @@ class Setup final {
             fs::create_directories(m_root + "/etc/ssh", failed);
             if (!write_file(to, read_file(entry.path().string()), 0600) || ::chown(to.c_str(), 0, 0) != 0
                 || ::chmod(to.c_str(), name.ends_with(".pub"sv) ? 0644 : 0600) != 0) {
-                return wrong(fmt::format("could not write `{}`", to));
+                return wrong(fmt::format("could not write \"{}\"", to));
             }
         }
         return {};
@@ -141,7 +141,7 @@ class Setup final {
         if (locale.empty() || locale == m_settings.locale) {
             return {};
         }
-        msg2(fmt::format("formats of dates and numbers: `{}`", locale));
+        msg2(fmt::format("formats of dates and numbers: {}", locale));
         auto generated = TextFile::load(m_root + "/etc/locale.gen");
         const std::regex commented{fmt::format("^#[[:space:]]*({}[[:space:]])", literal(locale))};
         bool there{false};
@@ -150,7 +150,7 @@ class Setup final {
             there = there || (line.starts_with(locale) && line.size() > locale.size() && std::isspace(static_cast<unsigned char>(line[locale.size()])) != 0);
         }
         if (!there) {
-            return wrong(fmt::format("`numbers_dates_locale`: no such locale: `{}`", locale));
+            return wrong(fmt::format("`numbers_dates_locale`: no such locale: {}", locale));
         }
         if (!generated.save() || !in_root({"locale-gen"})) {
             return wrong("could not generate the locale");
@@ -164,14 +164,14 @@ class Setup final {
         for (const auto name : names) {
             conf.lines.push_back(fmt::format("LC_{}={}", name, locale));
         }
-        return conf.save() ? Result{} : wrong("could not write `/etc/locale.conf`");
+        return conf.save() ? Result{} : wrong("could not write \"/etc/locale.conf\"");
     }
 
     // the installer's subvolumes come with the mode of a new directory, not the one their directories have in a
     // package
     auto directory_modes() -> Result {
         if (::chmod((m_root + "/root").c_str(), 0750) != 0 || ::chmod((m_root + "/var/tmp").c_str(), 01777) != 0) {
-            return wrong("could not set the modes of `/root` and `/var/tmp`");
+            return wrong("could not set the modes of \"/root\" and \"/var/tmp\"");
         }
         return {};
     }
@@ -193,11 +193,11 @@ class Setup final {
                 line = "ENABLED=yes";
             }
         }
-        return file.has("ENABLED=yes"sv) && file.save() ? Result{} : wrong("could not turn the firewall on in `/etc/ufw/ufw.conf`");
+        return file.has("ENABLED=yes"sv) && file.save() ? Result{} : wrong("could not turn the firewall on in \"/etc/ufw/ufw.conf\"");
     }
 
     // The session a login screen starts when it logs the user in by itself: the one named as the desktop, else
-    // one whose name starts with the desktop's (`budgie-desktop`) or starts it (`i3` for `i3wm`), else the first
+    // one whose name starts with the desktop's (budgie-desktop) or starts it (i3 for `i3wm`), else the first
     // there is.
     auto session() const noexcept -> std::string {
         auto sessions      = names_in(m_root + "/usr/share/xsessions", ".desktop"sv);
@@ -239,7 +239,7 @@ class Setup final {
             const auto greeters = names_in(m_root + "/usr/share/xgreeters", ".desktop"sv);
             if (!greeters.empty() && std::ranges::find(greeters, "lightdm-gtk-greeter"s) == greeters.end()) {
                 const auto setting = fmt::format("greeter-session={}", greeters.front());
-                msg2(fmt::format("login screen: `{}`", greeters.front()));
+                msg2(fmt::format("login screen: {}", greeters.front()));
                 const std::regex unset{"^#?greeter-session=.*"};
                 for (auto& line : conf.lines) {
                     if (std::regex_match(line, unset)) {
@@ -249,7 +249,7 @@ class Setup final {
                 if (!conf.has(setting)) {
                     const auto seat = std::ranges::find(conf.lines, "[Seat:*]"s);
                     if (seat == conf.lines.end()) {
-                        return wrong("could not name the login screen in `/etc/lightdm/lightdm.conf`");
+                        return wrong("could not name the login screen in \"/etc/lightdm/lightdm.conf\"");
                     }
                     conf.lines.insert(seat + 1, setting);
                 }
@@ -263,22 +263,22 @@ class Setup final {
                 conf.lines.insert(std::ranges::find(conf.lines, user) + 1, fmt::format("autologin-session={}", to_start));
             }
             if (!conf.save()) {
-                return wrong("could not write `/etc/lightdm/lightdm.conf`");
+                return wrong("could not write \"/etc/lightdm/lightdm.conf\"");
             }
         }
 
-        // `ly`, the login screen of the window managers, comes as a unit for each console, which the installer
+        // ly, the login screen of the window managers, comes as a unit for each console, which the installer
         // does not enable. The graphical installer gives it the second console.
         const auto units = m_root + "/etc/systemd/system";
         if (fs::is_regular_file(m_root + "/usr/lib/systemd/system/ly@.service", failed) && !fs::is_symlink(units + "/display-manager.service", failed)) {
-            msg2("login screen: `ly`");
+            msg2("login screen: ly");
             fs::remove(units + "/getty.target.wants/getty@tty2.service", failed);
             fs::create_directories(units + "/multi-user.target.wants", failed);
             const auto link = units + "/multi-user.target.wants/ly@tty2.service";
             fs::remove(link, failed);
             fs::create_symlink("/usr/lib/systemd/system/ly@.service", link, failed);
             if (failed) {
-                return wrong("could not enable the login screen `ly`");
+                return wrong("could not enable the login screen ly");
             }
             if (m_settings.autologin && !to_start.empty()) {
                 auto conf       = TextFile::load(m_root + "/etc/ly/config.ini");
@@ -292,7 +292,7 @@ class Setup final {
                     }
                 }
                 if (!conf.has(user) || !conf.has(what) || !conf.save()) {
-                    return wrong("could not set the automatic login in `/etc/ly/config.ini`");
+                    return wrong("could not set the automatic login in \"/etc/ly/config.ini\"");
                 }
             }
         }
@@ -304,15 +304,15 @@ class Setup final {
         if (variant.empty()) {
             return {};
         }
-        msg2(fmt::format("keyboard variant: `{}`", variant));
+        msg2(fmt::format("keyboard variant: {}", variant));
         auto x11 = TextFile::load(m_root + "/etc/X11/xorg.conf.d/00-keyboard.conf");
         const auto layout = std::ranges::find_if(x11.lines, [](const std::string& line) { return line.contains("Option \"XkbLayout\""sv); });
         if (layout == x11.lines.end()) {
-            return wrong("could not set the keyboard variant in `/etc/X11/xorg.conf.d/00-keyboard.conf`");
+            return wrong("could not set the keyboard variant in \"/etc/X11/xorg.conf.d/00-keyboard.conf\"");
         }
         x11.lines.insert(layout + 1, fmt::format("        Option \"XkbVariant\" \"{}\"", variant));
         if (!x11.save()) {
-            return wrong("could not write `/etc/X11/xorg.conf.d/00-keyboard.conf`");
+            return wrong("could not write \"/etc/X11/xorg.conf.d/00-keyboard.conf\"");
         }
         // the console's keymap that goes with the layout and its variant, where systemd knows one; the console is
         // where the passphrase of an encrypted disk is typed
@@ -333,7 +333,7 @@ class Setup final {
         }
         vconsole.lines.push_back(fmt::format("XKBLAYOUT={}", m_settings.keymap));
         vconsole.lines.push_back(fmt::format("XKBVARIANT={}", variant));
-        return vconsole.save() ? Result{} : wrong("could not write `/etc/vconsole.conf`");
+        return vconsole.save() ? Result{} : wrong("could not write \"/etc/vconsole.conf\"");
     }
 
     // adds the kernel parameters to the quoted value of a setting in a file
@@ -352,7 +352,7 @@ class Setup final {
             }
         }
         if (!added || !conf.save()) {
-            return wrong(fmt::format("could not add the kernel parameters to `{}`", file));
+            return wrong(fmt::format("could not add the kernel parameters to \"{}\"", file));
         }
         return {};
     }
@@ -373,7 +373,7 @@ class Setup final {
             // the first kernel named is the one started by default, whichever sorts first
             grub.lines.push_back(fmt::format("GRUB_TOP_LEVEL=\"/boot/vmlinuz-{}\"", first_kernel));
             if (!grub.save()) {
-                return wrong("could not write `/etc/default/grub`");
+                return wrong("could not write \"/etc/default/grub\"");
             }
             return add_parameters("GRUB_CMDLINE_LINUX_DEFAULT"sv, file);
         }
@@ -383,7 +383,7 @@ class Setup final {
             if (std::ranges::none_of(conf.lines, [](const std::string& line) { return line.starts_with("LINUX_OPTIONS="sv); })) {
                 conf.lines.emplace_back("LINUX_OPTIONS=\"\"");
                 if (!conf.save()) {
-                    return wrong("could not write `/etc/sdboot-manage.conf`");
+                    return wrong("could not write \"/etc/sdboot-manage.conf\"");
                 }
             }
             if (auto added = add_parameters("LINUX_OPTIONS"sv, file); !added) {
@@ -394,7 +394,7 @@ class Setup final {
             const std::regex chosen{"^default[[:space:]].*"};
             std::erase_if(menu.lines, [&](const std::string& line) { return std::regex_match(line, chosen); });
             menu.lines.push_back(fmt::format("default {}.conf", first_kernel));
-            return menu.save() ? Result{} : wrong("could not write `/boot/loader/loader.conf`");
+            return menu.save() ? Result{} : wrong("could not write \"/boot/loader/loader.conf\"");
         }
         if (loader == "refind"sv) {
             if (!parameters.empty()) {
@@ -409,7 +409,7 @@ class Setup final {
                     }
                 }
                 if (!added || !ways.save()) {
-                    return wrong("could not add the kernel parameters to `/boot/refind_linux.conf`");
+                    return wrong("could not add the kernel parameters to \"/boot/refind_linux.conf\"");
                 }
             }
             // The theme CachyOS gives rEFInd is set up by its package's install script, which does not find the EFI
@@ -442,7 +442,7 @@ class Setup final {
                 }
                 conf.lines.insert(conf.lines.end(), {"", "#Nord theme", "include themes/nord/theme.conf"});
             }
-            return conf.save() ? Result{} : wrong("could not write rEFInd's `refind.conf`");
+            return conf.save() ? Result{} : wrong("could not write rEFInd's \"refind.conf\"");
         }
         // Limine
         auto conf = TextFile::load(m_root + "/etc/default/limine");
@@ -461,7 +461,7 @@ class Setup final {
                 conf.lines.emplace_back("UEFI_BOOT_ORDER=keep");
             }
         }
-        return conf.save() ? Result{} : wrong("could not write `/etc/default/limine`");
+        return conf.save() ? Result{} : wrong("could not write \"/etc/default/limine\"");
     }
 
     auto file_systems() -> Result {
@@ -490,7 +490,7 @@ class Setup final {
                 fstab.lines.emplace_back(entry);
             }
         }
-        return fstab.save() ? Result{} : wrong("could not write `/etc/fstab`");
+        return fstab.save() ? Result{} : wrong("could not write \"/etc/fstab\"");
     }
 
     // the initial ramdisks again, with the keymap and whatever `fstab` changed, and the boot menu from the

@@ -2,23 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Makes a disk image for trying `cachyos-headless-installer`: an EFI system partition with this computer's boot
+# Makes a disk image for trying cachyos-headless-installer: an EFI system partition with this computer's boot
 # files, a partition to install onto, which holds a stand-in for an old system, and a stand-in for another system
 # whose home directory and swap file the install keeps. It also makes SSH host keys for the install: one in
-# `<DIR>/test.toml` itself, two in the file `<DIR>/host-keys`, the first one's fingerprint in `<DIR>/host-key`.
+# <DIR>/test.toml itself, two in the file <DIR>/host-keys, the first one's fingerprint in <DIR>/host-key.
 #   sudo ./make-test-disk <DIR> <INSTALLER> [<SETTING>=<VALUE>...]
 #   sudo <INSTALLER> --yes <DIR>/test.toml
 #   sudo ./make-test-disk --remove <DIR>
-# A `<SETTING>=<VALUE>` takes the place of that setting in `test.toml`, to try another boot loader, file system or
+# A `<SETTING>=<VALUE>` takes the place of that setting in test.toml, to try another boot loader, file system or
 # desktop: `boot_loader=limine`, `encrypt_root=true`, `kernels='["linux-cachyos"]'`.
-# `<DIR>/test.toml` leaves the firmware's boot entries alone, since they are this computer's. The copy inside the
-# image, for `test-live`, does not, and has no password and no passphrase, so that they are asked for; `<INSTALLER>`,
+# <DIR>/test.toml leaves the firmware's boot entries alone, since they are this computer's. The copy inside the
+# image, for test-live, does not, and has no password and no passphrase, so that they are asked for; <INSTALLER>,
 # the program, is copied beside it.
 set -eu
 if [ "$1" = --remove ]; then
   for loop in $(losetup -nO NAME -j "$2/disk.img"); do losetup -d "$loop"; done
   rm -f "$2/disk.img" "$2/test.toml" "$2/host-key" "$2/host-keys"
-  # what `boot-test-disk` and `test-live` wrote beside them
+  # what boot-test-disk and test-live wrote beside them
   rm -f "$2/unlock.ppm" "$2/login.ppm" "$2/desktop.ppm" "$2/serial.log" "$2/live.log"
   exit 0
 fi

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# The tools `test-root` opens the root file system of the installed CachyOS with, whatever it is. `boot-test-disk`
+# The tools test-root opens the root file system of the installed CachyOS with, whatever it is. boot-test-disk
 # builds it.
 FROM docker.io/cachyos/cachyos-v3
 RUN pacman -Syu --noconfirm --needed btrfs-progs e2fsprogs xfsprogs f2fs-tools zfs-utils cryptsetup \

@@ -110,7 +110,7 @@ auto starts_list(std::string_view line) noexcept -> bool {
 auto download(std::string_view url) noexcept -> std::expected<std::string, std::string> {
     const auto answer = cpr::Get(cpr::Url{std::string{url}}, cpr::Timeout{std::chrono::seconds{60}});
     if (answer.status_code != 200) {
-        return std::unexpected(fmt::format("could not download `{}`: {}", url,
+        return std::unexpected(fmt::format("could not download {}: {}", url,
             answer.status_code == 0 ? answer.error.message : fmt::format("HTTP status {}", answer.status_code)));
     }
     return answer.text;
@@ -167,13 +167,13 @@ auto excluded_but_needed(std::string_view lists, const Settings& settings, const
         }
         const auto needing = listed_needing(package, listed, installed, dependents);
         if (needing.empty()) {
-            return fmt::format("`{}` would be installed all the same, since another package needs it", package);
+            return fmt::format("\"{}\" would be installed all the same, since another package needs it", package);
         }
         std::string names{};
         for (const auto& name : needing) {
-            names += fmt::format("{}`{}`", names.empty() ? "" : ", ", name);
+            names += fmt::format("{}\"{}\"", names.empty() ? "" : ", ", name);
         }
-        return fmt::format("`{}` would be installed all the same, since {} {} it: leave {} out too", package, names,
+        return fmt::format("\"{}\" would be installed all the same, since {} {} it: leave {} out too", package, names,
             needing.size() == 1 ? "needs" : "need", needing.size() == 1 ? "that" : "those");
     }
     return {};
@@ -204,14 +204,14 @@ auto group_packages(std::string_view groups_yaml, std::string_view desktop_group
         for (const auto& name : additional) {
             const bool known = std::ranges::any_of(groups, [&](const YAML::Node& group) { return text_of(group, "name") == name; });
             if (!known) {
-                unknown += fmt::format("{}`{}`", unknown.empty() ? "" : ", ", name);
+                unknown += fmt::format("{}\"{}\"", unknown.empty() ? "" : ", ", name);
             }
         }
         if (!unknown.empty()) {
             std::string offered{};
             for (const auto& group : groups) {
                 if (!flag_of(group, "hidden") && !flag_of(group, "selected")) {
-                    offered += fmt::format("{}`{}`", offered.empty() ? "" : ", ", text_of(group, "name"));
+                    offered += fmt::format("{}\"{}\"", offered.empty() ? "" : ", ", text_of(group, "name"));
                 }
             }
             return std::unexpected(fmt::format("no such group: {}. There are: {}", unknown, offered));
@@ -288,7 +288,7 @@ auto remove_packages(std::string_view profiles, const std::vector<std::string>& 
             kept += '\n';
         }
         if (!found) {
-            return std::unexpected(fmt::format("`{}` is not among the packages that are installed", package));
+            return std::unexpected(fmt::format("\"{}\" is not among the packages that are installed", package));
         }
         changed = std::move(kept);
     }
@@ -374,7 +374,7 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
         wanted->insert(wanted->end(), {"snapper", "btrfs-assistant", std::string{snapshots}});
     }
 
-    // `en_US.UTF-8` as packages name a language: `en-us`
+    // en_US.UTF-8 as packages name a language: en-us
     std::string language{settings.locale.substr(0, settings.locale.find('.'))};
     std::ranges::transform(language, language.begin(), [](char ch) {
         return ch == '_' ? '-' : static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -383,7 +383,7 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     // graphical installer's group.
     const auto listed = listed_packages(*profiles, settings.desktop);
     if (!run({"pacman", "-Sy"}, {.quiet = true}).ok()) {
-        return std::unexpected("`pacman` could not download the lists of CachyOS's repositories"s);
+        return std::unexpected("pacman could not download the lists of CachyOS's repositories"s);
     }
     std::vector<std::string> added{};
     for (auto& package : *wanted) {
@@ -405,13 +405,13 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
         if (available(package)) {
             added.push_back(package);
         } else {
-            msg2(fmt::format("not in CachyOS's repositories, left out: `{}`", package));
+            msg2(fmt::format("not in CachyOS's repositories, left out: {}", package));
         }
     }
     // asked for before anything is formatted, so that a wrong name costs nothing
     for (const auto& package : settings.additional_packages) {
         if (!available(package)) {
-            return std::unexpected(fmt::format("`additional_packages`: `{}` is not in CachyOS's repositories", package));
+            return std::unexpected(fmt::format("`additional_packages`: \"{}\" is not in CachyOS's repositories", package));
         }
         added.push_back(package);
     }
@@ -427,7 +427,7 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
         return std::unexpected(fmt::format("`excluded_packages`: {}", needed));
     }
     if (!write_file(to, *final_lists)) {
-        return std::unexpected(fmt::format("could not write `{}`", to));
+        return std::unexpected(fmt::format("could not write \"{}\"", to));
     }
     std::string names{};
     for (const auto& package : added) {

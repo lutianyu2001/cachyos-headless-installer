@@ -124,8 +124,8 @@ TEST_CASE("the graphical installer's groups")
     {
         const auto packages = headless::group_packages(kGroups, "", {"Printing"s, "Games"s, "Kernels (handheld)"s});
         REQUIRE_FALSE(packages.has_value());
-        CHECK(packages.error().contains("no such group: `Games`, `Kernels (handheld)`"));
-        CHECK(packages.error().contains("There are: `KDE-Desktop`, `Xfce4`, `Printing`"));
+        CHECK(packages.error().contains("no such group: \"Games\", \"Kernels (handheld)\""));
+        CHECK(packages.error().contains("There are: \"KDE-Desktop\", \"Xfce4\", \"Printing\""));
     }
     SECTION("text that is not such a list")
     {
@@ -175,7 +175,7 @@ TEST_CASE("the installer's lists")
     {
         const auto changed = headless::remove_packages(kProfiles, {"firefox"s, "fire"s});
         REQUIRE_FALSE(changed.has_value());
-        CHECK(changed.error().contains("`fire`"));
+        CHECK(changed.error().contains("\"fire\""));
     }
 }
 
@@ -205,7 +205,7 @@ TEST_CASE("an excluded package that another one needs")
         };
         const std::vector listed{"ufw-extras"s, "top"s, "above"s, "plain"s};
         const std::vector installed{"ufw"s, "ufw-extras"s, "lib"s, "middle"s, "top"s, "above"s, "plain"s};
-        // `gufw` needs it too, but is not installed
+        // gufw needs it too, but is not installed
         CHECK(headless::listed_needing("ufw"s, listed, installed, dependents) == std::vector{"ufw-extras"s});
         // through a package that is not listed, and no further up than the first listed one
         CHECK(headless::listed_needing("lib"s, listed, installed, dependents) == std::vector{"top"s});

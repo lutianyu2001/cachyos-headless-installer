@@ -21,7 +21,7 @@ namespace {
 // what a person is asked for a required setting the file leaves out
 auto question_for(std::string_view name) noexcept -> std::string_view {
     if (name == "root"sv) {
-        return "The partition to format and install onto (`PARTUUID=<...>` or a device such as `/dev/nvme0n1p5`)"sv;
+        return "The partition to format and install onto (`PARTUUID=<...>` or a device such as /dev/nvme0n1p5)"sv;
     }
     if (name == "esp"sv) {
         return "The EFI system partition, which only gets the boot loader (`PARTUUID=<...>` or a device)"sv;
@@ -52,7 +52,7 @@ auto ask_missing(Settings& settings, const std::string& file, bool may_ask) noex
         return {};
     }
     if (!may_ask) {
-        return std::unexpected(fmt::format("`{}` has no value in `{}`{}", missing.front(), file,
+        return std::unexpected(fmt::format("`{}` has no value in \"{}\"{}", missing.front(), file,
             can_ask() ? "" : ", and there is no terminal to ask on"));
     }
     bool listed{false};
@@ -65,7 +65,7 @@ auto ask_missing(Settings& settings, const std::string& file, bool may_ask) noex
         while (true) {
             auto answer = ask_line(question_for(name));
             if (!answer) {
-                return std::unexpected(fmt::format("`{}` has no value in `{}`, and none was typed", name, file));
+                return std::unexpected(fmt::format("`{}` has no value in \"{}\", and none was typed", name, file));
             }
             if (answer->empty()) {
                 continue;
@@ -100,9 +100,9 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
     if (settings.files.size() > 1) {
         std::string extended{};
         for (const auto& file : settings.files | std::views::drop(1)) {
-            extended += fmt::format("{}`{}`", extended.empty() ? "" : ", then ", file);
+            extended += fmt::format("{}\"{}\"", extended.empty() ? "" : ", then ", file);
         }
-        msg2(fmt::format("settings: `{}`, and what it leaves out from {}", settings.files.front(), extended));
+        msg2(fmt::format("settings: \"{}\", and what it leaves out from {}", settings.files.front(), extended));
     }
     if (auto checked = check_settings(settings); !checked) {
         return std::unexpected(std::move(checked.error()));
@@ -115,7 +115,7 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
 
     if (!options.check_only) {
         const auto no_terminal = [&](std::string_view name) {
-            return std::unexpected(fmt::format("`{}` has no value in `{}`, and there is no terminal to ask on", name, settings_file));
+            return std::unexpected(fmt::format("`{}` has no value in \"{}\", and there is no terminal to ask on", name, settings_file));
         };
         if (settings.password_hash.empty()) {
             if (!can_ask()) {
@@ -123,8 +123,8 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
             }
             // root's too, unless root has one of its own
             const auto whose = settings.root_password_hash.empty()
-                ? fmt::format("`{}` and `root`", settings.user_name)
-                : fmt::format("`{}`", settings.user_name);
+                ? fmt::format("\"{}\" and \"root\"", settings.user_name)
+                : fmt::format("\"{}\"", settings.user_name);
             auto password = ask_secret(fmt::format("Password for {}", whose), 1);
             if (!password) {
                 return std::unexpected("no password was typed"s);
@@ -163,7 +163,7 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
         return declined();
     }
     const auto& target = prepared.target;
-    if (!confirmed(fmt::format("`{}` ({}, now: {}) will be formatted: everything on it is lost.", target.root_dev,
+    if (!confirmed(fmt::format("\"{}\" ({}, now: {}) will be formatted: everything on it is lost.", target.root_dev,
             target.size, target.holds))) {
         return declined();
     }

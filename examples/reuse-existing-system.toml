@@ -4,10 +4,10 @@
 # An example with the choices of a real install: CachyOS beside another Linux that is installed already, whichever that
 # is. The computer goes on starting that system, and CachyOS uses its home directory, swap file and SSH host keys too.
 # The ids and the names are made up: put in your own, `lsblk -o NAME,SIZE,FSTYPE,UUID,PARTUUID` lists the ids.
-# `settings.toml` explains each setting.
+# settings.toml explains each setting.
 root = "PARTUUID=11111111-2222-4333-8444-555555555505"
 esp = "PARTUUID=11111111-2222-4333-8444-555555555501"
-# the UUID that the existing system's boot menu names in its entry for CachyOS (a file of `/etc/grub.d`), which
+# the UUID that the existing system's boot menu names in its entry for CachyOS (a file of /etc/grub.d), which
 # then goes on working; without such an entry, leave this out
 root_uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 
@@ -33,12 +33,12 @@ additional_packages = [
   "onlyoffice-bin",
 ]
 excluded_packages = ["cachyos-fish-config"]
-# the existing system's keys, in the file `ssh-host-keys` beside this one, so that other computers take both
+# the existing system's keys, in the file ssh-host-keys beside this one, so that other computers take both
 # systems for one host
 ssh_host_keys = "ssh-host-keys"
 # for a mainboard on which the graphics card does not come up without them
 kernel_parameters = "pci=realloc pcie_ports=native"
-# The home directory and the swap file of the existing system, as its own `/etc/fstab` has them: here two subvolumes
+# The home directory and the swap file of the existing system, as its own /etc/fstab has them: here two subvolumes
 # of a btrfs. Partitions of their own would be:
 #   UUID=<UUID> /home ext4 defaults,noatime 0 2
 #   UUID=<UUID> none swap defaults 0 0

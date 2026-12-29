@@ -74,7 +74,7 @@ auto asked(const std::string& url, const std::string& token, std::string_view ac
     }
     const auto answer = session.Get();
     if (answer.status_code != 200) {
-        return std::unexpected(fmt::format("`{}`: {}", url,
+        return std::unexpected(fmt::format("{}: {}", url,
             answer.status_code == 0 ? answer.error.message : fmt::format("HTTP status {}", answer.status_code)));
     }
     return answer.text;
@@ -105,7 +105,7 @@ auto layers_of_image(const std::string& token) noexcept -> std::expected<std::ve
             }
         }
         if (digest.empty()) {
-            return std::unexpected("the image of CachyOS has no version for `x86_64`"s);
+            return std::unexpected("the image of CachyOS has no version for x86_64"s);
         }
         text = asked(fmt::format("{}/manifests/{}", kRegistry, digest), token, kImageKinds);
         if (!text) {
@@ -129,7 +129,7 @@ auto layers_of_image(const std::string& token) noexcept -> std::expected<std::ve
             layer.size = entry["size"].GetUint64();
         }
         if (!layer.digest.starts_with("sha256:"sv)) {
-            return std::unexpected(fmt::format("a checksum of a kind this program does not know: `{}`", layer.digest));
+            return std::unexpected(fmt::format("a checksum of a kind this program does not know: {}", layer.digest));
         }
         layers.push_back(std::move(layer));
     }
@@ -139,7 +139,7 @@ auto layers_of_image(const std::string& token) noexcept -> std::expected<std::ve
     return layers;
 }
 
-// how `tar` unpacks a layer of that kind from its input
+// how tar unpacks a layer of that kind from its input
 auto unpacking(const Layer& layer, const std::string& root, const std::string& from) noexcept -> std::vector<std::string> {
     std::vector<std::string> tar{"tar", "-x", "-p", "--numeric-owner", "-C", root, "-f", from};
     if (layer.kind.ends_with("+zstd"sv)) {
@@ -150,7 +150,7 @@ auto unpacking(const Layer& layer, const std::string& root, const std::string& f
     return tar;
 }
 
-// A layer says with a file named `.wh.<NAME>` that `<NAME>` of the layers below it is gone.
+// A layer says with a file named .wh.<NAME> that <NAME> of the layers below it is gone.
 void apply_removals(const std::string& root) noexcept {
     std::error_code failed{};
     std::vector<fs::path> marks{};
@@ -177,7 +177,7 @@ auto fetch_layer(const Layer& layer, const std::string& token, const std::string
     std::error_code failed{};
     if (!kept.empty() && fs::is_regular_file(kept, failed)) {
         if (run({"sha256sum", kept}).output.starts_with(checksum)) {
-            msg2(fmt::format("from `{}`", kept));
+            msg2(fmt::format("from {}", kept));
             if (!run(unpacking(layer, root, kept)).ok()) {
                 return std::unexpected("could not unpack CachyOS's root file system"s);
             }
@@ -188,7 +188,7 @@ auto fetch_layer(const Layer& layer, const std::string& token, const std::string
 
     const auto part = kept + ".part";
     Feed sum{{"sha256sum"}, true};
-    // to a file where it is kept, else straight into `tar`
+    // to a file where it is kept, else straight into tar
     Feed sink{kept.empty() ? unpacking(layer, root, "-") : std::vector<std::string>{"dd", "of=" + part, "bs=1M", "status=none"}};
     bool taken{true};
     int tenth{0};
@@ -225,7 +225,7 @@ auto fetch_layer(const Layer& layer, const std::string& token, const std::string
     }
     if (!sunk.ok()) {
         fs::remove(part, failed);
-        return std::unexpected(kept.empty() ? "could not unpack CachyOS's root file system"s : fmt::format("could not write `{}`", part));
+        return std::unexpected(kept.empty() ? "could not unpack CachyOS's root file system"s : fmt::format("could not write \"{}\"", part));
     }
     if (!kept.empty()) {
         fs::rename(part, kept, failed);
@@ -272,7 +272,7 @@ void attach(const std::string& from, const std::string& to, unsigned long flags 
     std::error_code failed{};
     fs::create_directories(to, failed);
     if (::mount(from.c_str(), to.c_str(), nullptr, MS_BIND | flags, nullptr) != 0) {
-        give_up(fmt::format("could not make `{}` appear at `{}`", from, to));
+        give_up(fmt::format("could not make \"{}\" appear at \"{}\"", from, to));
     }
 }
 
@@ -286,7 +286,7 @@ void enter(const std::string& root, const std::string& shared, const std::string
     if (root.empty()) {
         // the processes of this environment alone
         if (::mount("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, nullptr) != 0) {
-            give_up("could not mount `/proc`");
+            give_up("could not mount \"/proc\"");
         }
         if (!cache.empty()) {
             attach(packages, "/var/cache/pacman/pkg");
@@ -296,15 +296,15 @@ void enter(const std::string& root, const std::string& shared, const std::string
         std::error_code failed{};
         fs::create_directories(root + "/proc", failed);
         if (::mount("proc", (root + "/proc").c_str(), "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, nullptr) != 0) {
-            give_up("could not mount `/proc`");
+            give_up("could not mount \"/proc\"");
         }
-        // this computer's devices, and what `udev` knows of them
+        // this computer's devices, and what udev knows of them
         attach("/sys", root + "/sys", MS_REC);
         attach("/dev", root + "/dev", MS_REC);
         if (fs::is_directory("/run/udev", failed)) {
             attach("/run/udev", root + "/run/udev");
             if (::mount(nullptr, (root + "/run/udev").c_str(), nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr) != 0) {
-                give_up("could not keep the install from what `udev` knows of the devices");
+                give_up("could not keep the install from what udev knows of the devices");
             }
         }
         attach(shared, root + shared);
@@ -314,7 +314,7 @@ void enter(const std::string& root, const std::string& shared, const std::string
         if (::chdir(root.c_str()) != 0) {
             give_up("could not enter CachyOS's root file system");
         }
-        // the root file system becomes `/`, and the old one goes out of sight
+        // the root file system becomes /, and the old one goes out of sight
         if (::syscall(SYS_pivot_root, ".", ".") == 0) {
             if (::umount2(".", MNT_DETACH) != 0) {
                 give_up("could not leave the system's own file systems");
@@ -369,7 +369,7 @@ auto live_system() noexcept -> bool {
 auto Environment::make(int log, const std::string& cache) noexcept -> std::expected<std::unique_ptr<Environment>, std::string> {
     std::unique_ptr<Environment> environment{new (std::nothrow) Environment{}};
     if (!environment || !environment->m_shared.made()) {
-        return std::unexpected("could not make a directory under `/run`"s);
+        return std::unexpected("could not make a directory under \"/run\""s);
     }
     environment->m_log = log;
     std::error_code failed{};
@@ -377,7 +377,7 @@ auto Environment::make(int log, const std::string& cache) noexcept -> std::expec
         environment->m_cache = fs::absolute(cache, failed).string();
         fs::create_directories(environment->m_cache + "/packages", failed);
         if (failed) {
-            return std::unexpected(fmt::format("could not make the directory `{}`", environment->m_cache));
+            return std::unexpected(fmt::format("could not make the directory \"{}\"", environment->m_cache));
         }
     }
 
@@ -392,7 +392,7 @@ auto Environment::make(int log, const std::string& cache) noexcept -> std::expec
 
     for (const auto command : {"tar"sv, "sha256sum"sv, "gzip"sv}) {
         if (!installed(command)) {
-            return std::unexpected(fmt::format("`{}` is not installed", command));
+            return std::unexpected(fmt::format("\"{}\" is not installed", command));
         }
     }
     // A live system keeps its files in memory, so the root file system goes there too, in a file system of its own
@@ -403,13 +403,13 @@ auto Environment::make(int log, const std::string& cache) noexcept -> std::expec
     }
     const auto& root = environment->m_root->path();
     if (live && ::mount("tmpfs", root.c_str(), "tmpfs", 0, "size=75%,mode=755") != 0) {
-        return std::unexpected(fmt::format("could not mount a file system in memory at `{}`: {}", root, std::strerror(errno)));
+        return std::unexpected(fmt::format("could not mount a file system in memory at \"{}\": {}", root, std::strerror(errno)));
     }
-    msg2("downloading CachyOS's root file system (the image `docker.io/cachyos/cachyos-v3`)");
+    msg2("downloading CachyOS's root file system (the image docker.io/cachyos/cachyos-v3)");
     if (auto fetched = fetch_root(root, environment->m_cache); !fetched) {
         return std::unexpected(std::move(fetched.error()));
     }
-    // it is `/` in the environment, where programs also run as other users than root
+    // it is / in the environment, where programs also run as other users than root
     fs::permissions(root, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec | fs::perms::others_read | fs::perms::others_exec, failed);
     // the names of other computers are looked up as this system does
     static_cast<void>(fs::remove(root + "/etc/resolv.conf", failed));

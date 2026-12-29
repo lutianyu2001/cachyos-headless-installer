@@ -4,9 +4,9 @@
 
 # Opens the root file system of the CachyOS installed on the test disk, whatever it is (a file system, an encrypted
 # one, a ZFS pool), and adds or removes the service that reports the started system's state to the serial port.
-# Called by `boot-test-disk`, in the container that has the tools for every file system:
+# Called by boot-test-disk, in the container that has the tools for every file system:
 #   test-root add|remove <ROOT_PARTITION>
-# The settings of the install are read from `/test/test.toml`; with `/test/menu-entry`, the boot menu also gets the
+# The settings of the install are read from /test/test.toml; with /test/menu-entry, the boot menu also gets the
 # entry another system's boot menu has for this CachyOS.
 set -eu
 action=$1

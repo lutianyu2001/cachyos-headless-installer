@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: `base` is installed before the other packages.
+// Modified by Tianyu (Sky) Lu in 2026: base is installed before the other packages.
 
 #include "gucc/install.hpp"
 #include "gucc/error.hpp"
@@ -120,8 +120,8 @@ auto install_base(const InstallConfig& config) noexcept -> Result<void> {
     if (auto res = gucc::initcpio::install_deferral_hook(mountpoint); !res) {
         return res;
     }
-    // The install scripts of other packages count on what `base` brings (`vercmp`, `/etc/os-release`), which is
-    // there only once a transaction has ended: `base` gets one of its own.
+    // The install scripts of other packages count on what the package base brings (`vercmp`, /etc/os-release), which is
+    // there only once a transaction has ended: base gets one of its own.
     if (!gucc::utils::run_pacstrap(mountpoint, kBasePackage, kTargetPacmanConf, config.hostcache)) {
         return make_error(ErrorCode::SubprocessFailed, "pacstrap failed");
     }

@@ -99,7 +99,7 @@ auto enable_ufw(std::string_view root_mountpoint, bool allow_kdeconnect) noexcep
 }
 
 auto allow_kdeconnect_in_firewalld(std::string_view root_mountpoint) noexcept -> Result<void> {
-    // `firewall-offline-cmd` only writes the zone's file, so it needs no network namespace
+    // firewall-offline-cmd only writes the zone's file, so it needs no network namespace
     if (auto res = gucc::utils::arch_chroot_or_error("firewall-offline-cmd --add-service=kdeconnect"sv, root_mountpoint, "configure firewalld"sv); !res) {
         return res;
     }

@@ -5,7 +5,7 @@
 
 // Where the install itself runs: among mounts and processes of its own, which all end with it, on a system that
 // has CachyOS's tools. CachyOS's live system is such a system. Anywhere else the program downloads CachyOS's root
-// file system (the image `docker.io/cachyos/cachyos-v3`), unpacks it into a directory of its own and runs there,
+// file system (the image docker.io/cachyos/cachyos-v3), unpacks it into a directory of its own and runs there,
 // with this computer's devices; the system it was started on gets nothing installed.
 
 #include "headless/target.hpp"

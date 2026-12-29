@@ -33,7 +33,7 @@ auto value_of(const std::string& device, const char* tag) noexcept -> std::strin
     return std::string{trimmed(run({"blkid", "-p", "-s", tag, "-o", "value", device}, {.quiet = true}).output)};
 }
 
-// What a partition holds is looked up in `udev`'s records: this has it read the partition again, and waits until
+// What a partition holds is looked up in udev's records: this has it read the partition again, and waits until
 // it has.
 void reread(const std::string& device) noexcept {
     const auto name = device.substr(device.rfind('/') + 1);
@@ -41,7 +41,7 @@ void reread(const std::string& device) noexcept {
     static_cast<void>(run({"udevadm", "settle", "--timeout=30"}, {.quiet = true}));
 }
 
-// The link by which a device is named lastingly. `udev` makes it; where it has not after a while (no rule of
+// The link by which a device is named lastingly. udev makes it; where it has not after a while (no rule of
 // this system covers the device), this does, so that the boot menu does not name the partition by its device.
 void lasting_name(const std::string& directory, const std::string& name, const std::string& device) noexcept {
     const auto link = fmt::format("/dev/disk/{}/{}", directory, name);
@@ -56,7 +56,7 @@ void lasting_name(const std::string& directory, const std::string& name, const s
     static_cast<void>(::symlink(device.c_str(), link.c_str()));
 }
 
-// `lts_6.12.conf` as two numbers
+// lts_6.12.conf as two numbers
 auto version_of(std::string_view text) noexcept -> std::pair<int, int> {
     int major{};
     int minor{};
@@ -69,7 +69,7 @@ auto version_of(std::string_view text) noexcept -> std::pair<int, int> {
     return {major, minor};
 }
 
-// `mkfs.xfs` turns on features that an older kernel does not mount, and the kernel running now is the one that
+// mkfs.xfs turns on features that an older kernel does not mount, and the kernel running now is the one that
 // mounts the partition for the install: the features of the newest long-term kernel that is not newer than it.
 auto xfs_preset() noexcept -> std::string {
     struct utsname system{};
@@ -104,7 +104,7 @@ auto make_pool(const Prepared& prepared) noexcept -> std::expected<void, std::st
     const auto partuuid = value_of(prepared.target.root_dev, "PART_ENTRY_UUID");
     lasting_name("by-partuuid", partuuid, prepared.target.root_dev);
 
-    // under `/mnt`, so that no dataset is mounted over a directory of the system this runs on
+    // under /mnt, so that no dataset is mounted over a directory of the system this runs on
     std::vector<std::string> create{"zpool", "create", "-f", "-R", "/mnt", "-o", "ashift=12", "-o", "autotrim=on",
         "-O", "mountpoint=none", "-O", "acltype=posixacl", "-O", "atime=off", "-O", "relatime=off", "-O", "xattr=sa",
         "-O", "normalization=formD"};
@@ -141,7 +141,7 @@ auto make_pool(const Prepared& prepared) noexcept -> std::expected<void, std::st
                     fmt::format("mountpoint={}", dataset.where), fmt::format("{}/{}", kPool, dataset.name)},
                 {.show = true})
                  .ok()) {
-            return std::unexpected(fmt::format("could not create the ZFS dataset `{}`", dataset.name));
+            return std::unexpected(fmt::format("could not create the ZFS dataset \"{}\"", dataset.name));
         }
     }
     if (!run({"zpool", "set", fmt::format("bootfs={}/ROOT/cos/root", kPool), std::string{kPool}}, {.show = true}).ok()
@@ -174,7 +174,7 @@ auto format(const Prepared& prepared) noexcept -> std::expected<void, std::strin
     const auto failed_at = [](std::string_view step) { return std::unexpected(fmt::format("formatting failed: {}", step)); };
 
     release(settings);
-    // `mkfs` refuses a UUID that a file system already has, the old one on this very partition included
+    // mkfs refuses a UUID that a file system already has, the old one on this very partition included
     if (!run({"wipefs", "-aq", root_dev}, {.show = true}).ok()) {
         return failed_at("`wipefs`");
     }

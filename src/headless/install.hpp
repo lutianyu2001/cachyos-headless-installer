@@ -3,7 +3,7 @@
 
 #pragma once
 
-// What runs in the environment (`environment.hpp`): getting it ready once, then the install itself, which may be
+// What runs in the environment (environment.hpp): getting it ready once, then the install itself, which may be
 // run again when a download fails.
 
 #include "headless/prepare.hpp"

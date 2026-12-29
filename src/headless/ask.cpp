@@ -17,7 +17,7 @@ namespace headless {
 namespace {
 
 // Turns the echo off for as long as it lives. A signal that ends the wait for the person fails the read, and the
-// echo comes back as this goes (`signals.hpp`).
+// echo comes back as this goes (signals.hpp).
 class Silence final {
  public:
     Silence() noexcept {
@@ -86,7 +86,7 @@ auto ask_secret(std::string_view question, std::size_t shortest) noexcept -> std
 }
 
 auto confirmed(std::string_view question) noexcept -> bool {
-    prompt(fmt::format("{} Type `yes` to go on: ", question));
+    prompt(fmt::format("{} Type \"yes\" to go on: ", question));
     const auto answer = read_line();
     return answer && *answer == "yes";
 }

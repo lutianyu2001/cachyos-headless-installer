@@ -46,7 +46,7 @@ auto FalseAlarms::leaves_out(std::string_view line) noexcept -> bool {
     }
     // Install scripts of packages enable a unit and start it: it is enabled, and starts with the new system.
     return line == "Cannot start unit with --now when systemd is not running, ignoring."sv
-        // `grub-mkconfig` is what runs this, for the first time: the entry is in what it writes.
+        // grub-mkconfig is what runs this, for the first time: the entry is in what it writes.
         || line == "WARNING: 'grub-mkconfig' needs to run at least once to generate the snapshots (sub)menu entry in grub the main menu. After that this script can run alone to generate the snapshot entries."sv
         // F2FS has no such attribute, which only spares btrfs some work.
         || (line.starts_with("Cannot set file attributes for '/var/log/journal', "sv) && line.ends_with(", ignoring."sv));

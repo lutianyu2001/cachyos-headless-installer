@@ -63,7 +63,7 @@ auto set_boot_entry(const Prepared& prepared) noexcept -> std::expected<std::str
         if (entry.empty()) {
             return std::unexpected("the firmware did not take the boot entry; CachyOS is installed, add one in the firmware's setup"s);
         }
-        msg2(fmt::format("added the boot entry `Boot{}` (CachyOS)", entry));
+        msg2(fmt::format("added the boot entry Boot{} (CachyOS)", entry));
     }
     const bool listed = std::ranges::any_of(order, [&](const std::string& other) { return same_entry(other, entry); });
     if (wanted == "first"sv) {
@@ -78,7 +78,7 @@ auto set_boot_entry(const Prepared& prepared) noexcept -> std::expected<std::str
         joined += other;
     }
     if (!run({"efibootmgr", "-q", "--bootorder", joined}).ok()) {
-        return std::unexpected(fmt::format("could not set the firmware's boot order; CachyOS is installed, its entry is `Boot{}`", entry));
+        return std::unexpected(fmt::format("could not set the firmware's boot order; CachyOS is installed, its entry is Boot{}", entry));
     }
     return entry;
 }

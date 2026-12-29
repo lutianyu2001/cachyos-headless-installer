@@ -94,14 +94,14 @@ def case(name, result, status, has=(), lacks=()):
         print("\n".join("        | " + line for line in output.splitlines()[-25:]))
 
 
-FIRST = "Install as shown above? Type `yes` to go on: "
-SECOND = "will be formatted: everything on it is lost. Type `yes` to go on: "
+FIRST = "Install as shown above? Type \"yes\" to go on: "
+SECOND = "will be formatted: everything on it is lost. Type \"yes\" to go on: "
 STOPPED = "Stopped: nothing was changed"
 before = state()
 full = f"{directory}/test.toml"
 try:
     case("`--check` shows the plan and asks nothing", without_terminal("--check", full), 0,
-         has=["What the install will do"], lacks=["Type `yes`"])
+         has=["What the install will do"], lacks=["Type \"yes\""])
     case("`--check` names a required setting the file lacks",
          without_terminal("--check", settings_without("root")), 1, has=["`root` has no value"])
     case("without a terminal: a required setting the file lacks is an error",
@@ -114,26 +114,26 @@ try:
          without_terminal(full), 1, has=["`--yes` installs without asking"], lacks=[STOPPED])
 
     asked = settings_without("root", "esp", "host_name", "user_name", "password_hash")
-    case("at a terminal: what the file lacks is asked, a wrong answer asked again, and `no` stops",
+    case("at a terminal: what the file lacks is asked, a wrong answer asked again, and \"no\" stops",
          at_terminal([asked], [
              ("The partition to format and install onto", "nonsense"),
-             ("not `nonsense`", None),
+             ("not \"nonsense\"", None),
              ("The partition to format and install onto", value("root")),
              ("The EFI system partition", value("esp")),
              ("The computer's host name", "not a name!"),
-             ("only letters, digits and `-`", None),
+             ("only letters, digits and \"-\"", None),
              ("The computer's host name", value("host_name")),
              ("The user's login name", value("user_name")),
-             (f"Password for `{value('user_name')}` and `root`: ", PASSWORD),
+             (f"Password for \"{value('user_name')}\" and \"root\": ", PASSWORD),
              ("Again: ", "another"),
              ("the two differ", None),
              ("Password for", PASSWORD),
              ("Again: ", PASSWORD),
              (FIRST, "no"),
          ]), 1, has=["What the install will do", STOPPED], lacks=[PASSWORD, "will be formatted"])
-    case("at a terminal: `yes`, then `no` to the partition that is named",
+    case("at a terminal: \"yes\", then \"no\" to the partition that is named",
          at_terminal([full], [(FIRST, "yes"), (SECOND, "no")]), 1, has=[STOPPED])
-    case("at a terminal: anything but `yes` stops",
+    case("at a terminal: anything but \"yes\" stops",
          at_terminal([full], [(FIRST, "y")]), 1, has=[STOPPED], lacks=["will be formatted"])
     case("at a terminal: so does the end of the input",
          at_terminal([full], [(FIRST, b"\x04")]), 1, has=[STOPPED], lacks=["will be formatted"])
@@ -142,5 +142,5 @@ finally:
         os.remove(f"{directory}/questions.toml")
 
 unchanged = state() == before
-print(("ok      " if unchanged else "FAILED  ") + "the disk is as it was, and nothing is left mounted or in `/var/tmp`")
+print(("ok      " if unchanged else "FAILED  ") + "the disk is as it was, and nothing is left mounted or in \"/var/tmp\"")
 sys.exit(1 if failed or not unchanged else 0)

@@ -160,7 +160,7 @@ auto extended_by(const std::string& file, const toml::table& table) -> std::expe
         return {};
     }
     const auto wrong = [&] {
-        return std::unexpected(fmt::format("`{}`, line {}: `extends` takes a file in quotes, or a list of them such as `[\"a.toml\", \"b.toml\"]`",
+        return std::unexpected(fmt::format("\"{}\", line {}: `extends` takes a file in quotes, or a list of them such as `[\"a.toml\", \"b.toml\"]`",
             file, node->source().begin.line));
     };
     std::vector<std::string> named{};
@@ -183,7 +183,7 @@ auto extended_by(const std::string& file, const toml::table& table) -> std::expe
         std::error_code failed{};
         const auto path = fs::path{name}.is_absolute() ? fs::path{name} : fs::path{file}.parent_path() / name;
         if (name.empty() || !fs::is_regular_file(path, failed)) {
-            return std::unexpected(fmt::format("`{}`, line {}: `extends` names a file that is not there: `{}`", file,
+            return std::unexpected(fmt::format("\"{}\", line {}: `extends` names a file that is not there: \"{}\"", file,
                 node->source().begin.line, path.lexically_normal().string()));
         }
         files.push_back(fs::canonical(path, failed).string());
@@ -200,7 +200,7 @@ auto read_sources(const std::string& file, Sources& sources, std::vector<std::st
     auto parsed = toml::parse_file(file);
     if (!parsed) {
         const auto& problem = parsed.error();
-        return fmt::format("`{}`, line {}: {}", file, problem.source().begin.line, problem.description());
+        return fmt::format("\"{}\", line {}: {}", file, problem.source().begin.line, problem.description());
     }
     Source source{.table = std::move(parsed).table()};
     auto extended = extended_by(file, source.table);
@@ -212,7 +212,7 @@ auto read_sources(const std::string& file, Sources& sources, std::vector<std::st
     open.push_back(file);
     for (const auto& parent : source.extended) {
         if (std::ranges::find(open, parent) != open.end()) {
-            return fmt::format("`{}`: `extends` names `{}`, which in turn extends this file", file, parent);
+            return fmt::format("\"{}\": `extends` names \"{}\", which in turn extends this file", file, parent);
         }
         if (auto problem = read_sources(parent, sources, open); problem) {
             return problem;
@@ -253,10 +253,10 @@ auto precedence(const std::string& file, const Sources& sources) -> std::expecte
             std::string firsts{};
             for (const auto& row : rows) {
                 if (!firsts.contains(row.front())) {
-                    firsts += fmt::format("{}`{}`", firsts.empty() ? "" : ", ", row.front());
+                    firsts += fmt::format("{}\"{}\"", firsts.empty() ? "" : ", ", row.front());
                 }
             }
-            return std::unexpected(fmt::format("`{}`: the files it extends cannot be put in one order, since each of {} "
+            return std::unexpected(fmt::format("\"{}\": the files it extends cannot be put in one order, since each of {} "
                                                "has to come before another of them",
                 file, firsts));
         }
@@ -277,10 +277,10 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
         }
         const auto field = std::ranges::find(kFields, name, &Field::name);
         if (field == kFields.end()) {
-            return fmt::format("`{}`, line {}: no setting is named `{}`", file, key.source().begin.line, name);
+            return fmt::format("\"{}\", line {}: no setting is named \"{}\"", file, key.source().begin.line, name);
         }
         if (!assign(settings, *field, node)) {
-            return fmt::format("`{}`, line {}: `{}` takes {}", file, node.source().begin.line, name,
+            return fmt::format("\"{}\", line {}: `{}` takes {}", file, node.source().begin.line, name,
                 std::visit(Expected{}, field->member));
         }
         if (name == "ssh_host_keys"sv) {
@@ -295,7 +295,7 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
 auto load_settings(const std::string& file) noexcept -> std::expected<Settings, std::string> {
     std::error_code failed{};
     if (!fs::is_regular_file(file, failed)) {
-        return std::unexpected(fmt::format("no such file: `{}`", file));
+        return std::unexpected(fmt::format("no such file: {}", file));
     }
     const auto given = fs::canonical(file, failed).string();
 
@@ -343,19 +343,19 @@ auto check_setting(std::string_view name, std::string_view value) noexcept -> st
         const bool by_partuuid = value.starts_with("PARTUUID="sv) && value.size() > "PARTUUID="sv.size();
         const bool by_device   = value.starts_with("/dev/"sv) && value.size() > "/dev/"sv.size();
         if (!by_partuuid && !by_device) {
-            return fmt::format("`{}`: `PARTUUID=<...>` or a device such as `/dev/nvme0n1p5`, not `{}`", name, value);
+            return fmt::format("`{}`: `PARTUUID=<...>` or a device such as \"/dev/nvme0n1p5\", not \"{}\"", name, value);
         }
     } else if (name == "user_name"sv) {
         const bool known_form = !value.empty() && (lower(value.front()) || value.front() == '_')
             && std::ranges::all_of(value, [](char ch) { return lower(ch) || digit(ch) || ch == '_' || ch == '-'; });
         if (!known_form || value == "root"sv) {
-            return fmt::format("`user_name`: not a user name: `{}`", value);
+            return fmt::format("`user_name`: not a user name: {}", value);
         }
     } else if (name == "host_name"sv) {
         const bool known_form = !value.empty() && value.front() != '-'
             && std::ranges::all_of(value, [](char ch) { return lower(ch) || upper(ch) || digit(ch) || ch == '-'; });
         if (!known_form) {
-            return fmt::format("`host_name`: only letters, digits and `-`: `{}`", value);
+            return fmt::format("`host_name`: only letters, digits and \"-\": {}", value);
         }
     }
     return {};
@@ -410,10 +410,10 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
         return wrong(fmt::format("`boot_entry`: {}", listed(kBootEntries)));
     }
     if (settings.full_name.find_first_of(":,="sv) != std::string::npos) {
-        return wrong("`full_name`: without `:`, `,` and `=`");
+        return wrong("`full_name`: without \":\", \",\" and \"=\"");
     }
     if (settings.keymap.empty() || !std::ranges::all_of(settings.keymap, word)) {
-        return wrong(fmt::format("`keymap`: a layout such as `us` or `de`, not `{}`", settings.keymap));
+        return wrong(fmt::format("`keymap`: a layout such as `us` or `de`, not \"{}\"", settings.keymap));
     }
     if (!std::ranges::all_of(settings.keymap_variant, word)) {
         return wrong("`keymap_variant`: a variant such as `dvorak` or `nodeadkeys`");
@@ -450,10 +450,10 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
     }
     std::error_code failed{};
     if (fs::is_directory("/usr/share/zoneinfo", failed) && !fs::is_regular_file(fs::path{"/usr/share/zoneinfo"} / settings.timezone, failed)) {
-        return wrong(fmt::format("`timezone`: no such time zone: `{}`", settings.timezone));
+        return wrong(fmt::format("`timezone`: no such time zone: {}", settings.timezone));
     }
     if (!settings.root_uuid.empty() && !is_uuid(settings.root_uuid)) {
-        return wrong(fmt::format("`root_uuid`: not a UUID: `{}`", settings.root_uuid));
+        return wrong(fmt::format("`root_uuid`: not a UUID: {}", settings.root_uuid));
     }
     return {};
 }

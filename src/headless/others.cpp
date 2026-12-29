@@ -100,10 +100,10 @@ auto others_changed(const Others& before, const Others& after) noexcept -> bool 
     for (const auto& [name, sum] : before.files) {
         const auto now = after.files.find(name);
         if (now == after.files.end()) {
-            warning(fmt::format("gone from the EFI system partition: `{}`", name));
+            warning(fmt::format("gone from the EFI system partition: {}", name));
             changed = true;
         } else if (now->second != sum) {
-            warning(fmt::format("changed in the EFI system partition: `{}`", name));
+            warning(fmt::format("changed in the EFI system partition: {}", name));
             changed = true;
         }
     }
