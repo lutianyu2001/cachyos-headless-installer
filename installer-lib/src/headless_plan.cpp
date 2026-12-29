@@ -54,6 +54,10 @@ struct NumberedPartition final {
             errors.push_back(fmt::format(FMT_COMPILE("partition '{}' is not on device '{}'"), part.name, device));
             continue;
         }
+        if (std::ranges::contains(numbered, std::string_view{part.name}, [](const NumberedPartition& entry) { return std::string_view{entry.config->name}; })) {
+            errors.push_back(fmt::format(FMT_COMPILE("partition '{}' is declared twice"), part.name));
+            continue;
+        }
         numbered.push_back(NumberedPartition{.number = number, .config = &part});
     }
 
