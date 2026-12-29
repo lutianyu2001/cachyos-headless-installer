@@ -1,6 +1,9 @@
 #include "gucc/fetch_file.hpp"
+#include "gucc/file_utils.hpp"
 
-#include <chrono>  // for chrono_literals
+#include <chrono>        // for chrono_literals
+#include <filesystem>    // for is_regular_file
+#include <system_error>  // for error_code
 
 #include <cpr/api.h>
 #include <cpr/response.h>
@@ -14,12 +17,27 @@ namespace gucc::fetch {
 auto fetch_file(std::string_view url) noexcept -> std::optional<std::string> {
     using namespace std::chrono_literals;
 
+    // a local file is read as one: a curl built for HTTP alone has no `file://`
+    static constexpr auto FILE_URL_PREFIX = "file://"sv;
+    if (url.starts_with(FILE_URL_PREFIX)) {
+        const auto path = url.substr(FILE_URL_PREFIX.size());
+        // a fallback that is not there is no error
+        std::error_code failed{};
+        if (!std::filesystem::is_regular_file(path, failed)) {
+            return std::nullopt;
+        }
+        auto content = file_utils::read_whole_file(path);
+        if (content.empty()) {
+            return std::nullopt;
+        }
+        return std::make_optional<std::string>(std::move(content));
+    }
+
     auto timeout     = cpr::Timeout{30s};
     auto response    = cpr::Get(cpr::Url{url}, timeout);
     auto status_code = static_cast<std::int32_t>(response.status_code);
 
-    static constexpr auto FILE_URL_PREFIX = "file://"sv;
-    if (cpr::status::is_success(status_code) || (url.starts_with(FILE_URL_PREFIX) && status_code == 0 && !response.text.empty())) {
+    if (cpr::status::is_success(status_code)) {
         return std::make_optional<std::string>(std::move(response.text));
     }
     return std::nullopt;
