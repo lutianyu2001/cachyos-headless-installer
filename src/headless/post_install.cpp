@@ -176,8 +176,9 @@ class Setup final {
         return {};
     }
 
-    // The installer turns the firewall on with `ufw enable`, which also loads the rules at once and fails where
-    // that cannot be done, before it has written the setting down.
+    // The installer turns the firewall on with `ufw enable`, which also loads the rules at once (into a network
+    // namespace of its own, never the host's) and fails where that cannot be done, before it has written the
+    // setting down.
     // (the service's link leads to a path of the new system, so from here it is only a link)
     auto firewall() -> Result {
         std::error_code failed{};

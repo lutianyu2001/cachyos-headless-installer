@@ -1,10 +1,18 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: expects every ufw command in a network namespace of its own.
+
 #include "doctest_compatibility.h"
 
 #include "gucc/firewall.hpp"
 #include "gucc/logger.hpp"
+#include "gucc/testing/command_stub.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <spdlog/sinks/callback_sink.h>
@@ -13,6 +21,16 @@
 namespace {
 auto has(const std::vector<std::string>& rules, std::string_view needle) -> bool {
     return std::ranges::contains(rules, std::string{needle});
+}
+
+// every ufw command runs in a network namespace of its own, and the one that enables ufw is the last
+void check_isolated(const std::vector<std::string>& lines) {
+    std::vector<std::string> ufw_lines;
+    std::ranges::copy_if(lines, std::back_inserter(ufw_lines), [](std::string_view line) { return line.contains("ufw ") && !line.contains("systemctl"); });
+    REQUIRE(!ufw_lines.empty());
+    CHECK(std::ranges::all_of(ufw_lines, [](std::string_view line) { return line.starts_with("unshare --net -- ufw "); }));
+    CHECK(ufw_lines.back() == "unshare --net -- ufw --force enable");
+    CHECK(std::ranges::count_if(ufw_lines, [](std::string_view line) { return line.ends_with(" enable"); }) == 1);
 }
 }  // namespace
 
@@ -52,5 +70,21 @@ TEST_CASE("ufw")
         REQUIRE(rules.size() >= 2);
         CHECK(rules[0] == "default deny incoming");
         CHECK(rules[1] == "default allow outgoing");
+    }
+    SECTION("desktop leaves the host's firewall alone")
+    {
+        gucc::utils::testing::ScopedCommandStub stub;
+        stub.on_prefix("", {});
+        REQUIRE(gucc::firewall::enable_ufw("/mnt", true).has_value());
+        check_isolated(stub.command_lines());
+        CHECK(has(stub.command_lines(), R"(unshare --net -- ufw allow "KDE Connect")"));
+    }
+    SECTION("server leaves the host's firewall alone")
+    {
+        gucc::utils::testing::ScopedCommandStub stub;
+        stub.on_prefix("", {});
+        REQUIRE(gucc::firewall::configure_server_firewall("/mnt", {22, 443}, {51820}).has_value());
+        check_isolated(stub.command_lines());
+        CHECK(has(stub.command_lines(), "unshare --net -- ufw limit 22/tcp"));
     }
 }

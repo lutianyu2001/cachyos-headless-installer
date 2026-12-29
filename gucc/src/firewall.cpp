@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: ufw runs in a network namespace of its own, so that the host's firewall stays as it is.
+
 #include "gucc/firewall.hpp"
 #include "gucc/io_utils.hpp"
 #include "gucc/systemd_services.hpp"
@@ -20,12 +25,15 @@ using namespace std::string_literals;
 
 namespace {
 
+// A chroot shares the network of the host, and `ufw enable` loads its rules into the running kernel, so every command
+// gets a network namespace of its own: the target's files are written, the host's firewall stays as it is.
+// `ufw enable` has to come last: once enabled, ufw adds a rule to loaded chains, which the next namespace lacks.
 auto run_ufw_commands(std::string_view root_mountpoint, const std::vector<std::string>& commands) noexcept -> gucc::Result<void> {
     if (auto res = gucc::services::enable_systemd_service("ufw"sv, root_mountpoint); !res) {
         return res;
     }
     for (const auto& command : commands) {
-        if (auto res = gucc::utils::arch_chroot_or_error(command, root_mountpoint, "configure ufw"sv); !res) {
+        if (auto res = gucc::utils::arch_chroot_or_error(fmt::format(FMT_COMPILE("unshare --net -- {}"), command), root_mountpoint, "configure ufw"sv); !res) {
             return res;
         }
     }
@@ -75,12 +83,12 @@ auto enable_ufw(std::string_view root_mountpoint, bool allow_kdeconnect) noexcep
     std::vector commands{
         "ufw default deny incoming"s,
         "ufw default allow outgoing"s,
-        "ufw enable"s,
     };
     // enable default rule to allow kde connect
     if (allow_kdeconnect) {
         commands.emplace_back(R"(ufw allow "KDE Connect")"s);
     }
+    commands.emplace_back("ufw --force enable"s);
 
     if (auto res = run_ufw_commands(root_mountpoint, commands); !res) {
         return res;
