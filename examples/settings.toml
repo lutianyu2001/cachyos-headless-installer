@@ -1,0 +1,82 @@
+# Settings of an install, in TOML: copy this file, put in your values, and give the copy's path to
+# `cachyos-headless-installer`. A setting that is left out has the value shown here; `root`, `esp`, `host_name`
+# and `user_name` have none, and are asked for as the install starts when the file leaves them out.
+
+# The partition that is formatted and installed onto, and the EFI system partition, which only gets CachyOS's boot
+# loader. Each as `PARTUUID=<...>`, which `lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID` lists, or as a device such as
+# `/dev/nvme0n1p5`. Both have to be on one disk.
+root = "PARTUUID="
+esp = "PARTUUID="
+
+host_name = "cachyos"
+user_name = ""
+# the user's name as the login screen shows it; empty: none
+full_name = ""
+# The user's password, hashed as `openssl passwd -6` prints it. Empty: asked for as the install starts.
+password_hash = ""
+# root's password, hashed the same way. Empty: the user's.
+root_password_hash = ""
+# `true`: the user is logged in without a password when the computer starts (not with the desktop `cosmic` or
+# `none`)
+autologin = false
+# `/bin/bash`, `/usr/bin/zsh` or `/usr/bin/fish`
+user_shell = "/bin/bash"
+locale = "en_US.UTF-8"
+# the locale for dates, numbers, money and paper, when it is another one than `locale`
+numbers_dates_locale = ""
+# the keyboard layout, such as `us`, `de` or `fr`
+keymap = "us"
+# a variant of that layout, such as `dvorak` or `colemak` for `us`, `nodeadkeys` for `de`. Empty: the layout as it
+# is.
+keymap_variant = ""
+timezone = "UTC"
+# One or more of `linux-cachyos`, `linux-cachyos-lts`, `linux-cachyos-bore` and CachyOS's other kernels; the first
+# is the one started by default (with the boot loader `refind`: the one whose file is the newest, as rEFInd
+# chooses).
+kernels = ["linux-cachyos"]
+# `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`, `niri`,
+# `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm` or `openbox`; `none`: a system without a desktop, with a
+# text login
+desktop = "kde"
+
+# `grub`, `systemd-boot`, `refind` or `limine`. GRUB reads the kernels from the root partition; the others keep
+# them in the EFI system partition, which then needs free space for them (checked before the install). rEFInd is
+# started only through the firmware's boot entry or another boot menu: unlike the others it does not put itself
+# where the firmware looks when it has no entry.
+boot_loader = "grub"
+# `btrfs`, `xfs`, `ext4`, `f2fs` or `zfs`. With `btrfs` the system gets snapshots that the boot menu of GRUB,
+# rEFInd and Limine can start. `zfs` needs the ZFS kernel module on the system the install is run from.
+root_file_system = "btrfs"
+# `true`: the root partition is encrypted (LUKS2; with `zfs`, ZFS's own encryption), and the passphrase is typed
+# each time the computer starts. Not with `zfs` and `grub` together.
+encrypt_root = false
+# The passphrase, at least 8 characters with `zfs`. Empty: asked for as the install starts.
+encryption_passphrase = ""
+
+# The firmware's boot entry for CachyOS. `last`: added when there is none, after the others, so that the computer
+# goes on starting what it starts now. `first`: CachyOS is started by default. `none`: the firmware's entries stay
+# as they are, and CachyOS is started from another system's boot menu.
+boot_entry = "last"
+
+# What follows is optional.
+
+# Groups of the graphical installer's page "Additional packages" that it leaves unticked, such as
+# `["Printing-Support", "Support for HP Printer/Scanner", "Accessibility Tools"]`. What that page ticks by default
+# is installed.
+additional_package_groups = []
+# more packages installed with the system, from CachyOS's repositories
+additional_packages = []
+# packages that would be installed and are left out
+excluded_packages = []
+# The SSH host keys, so that other computers go on recognising this one: the private keys themselves, one after
+# another, or the files that hold them, a line each, named from where this file is. Empty: new keys.
+ssh_host_keys = ""
+
+# The UUID of the new file system (with `encrypt_root`, of the one inside the encryption; none with `zfs`). Empty:
+# the one the partition's file system has now, so that another system's boot menu that names it goes on working.
+root_uuid = ""
+# added to the kernel's command line, for hardware that does not start without them
+kernel_parameters = ""
+# Lines added to `/etc/fstab`, for file systems that exist already: a home directory that is kept, a data disk.
+# Their directories are made. The first user has the id 1000.
+fstab = ""

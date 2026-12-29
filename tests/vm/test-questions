@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Goes through what cachyos-headless-installer asks before an install, on the test disk, as a person at a terminal
+meets it, and as a script without one does. No case lets an install start: each ends at `--check`, at a refusal or
+at an error, and the last thing checked is that the disk is as it was.
+
+  sudo ./make-test-disk <DIR> <INSTALLER>
+  sudo ./test-questions <DIR> <INSTALLER>
+
+Prints a line for each case, and exits 1 when one went otherwise than it should.
+"""
+import os, pty, re, select, signal, subprocess, sys, time
+
+directory, installer = sys.argv[1:]
+SETTINGS = open(f"{directory}/test.toml").read()
+PASSWORD = "Xq7-not-shown-Xq7"
+WAIT = 120  # seconds a case may take: looking at the partitions mounts two of them
+
+
+def value(name):
+    return re.search(rf'^{name} = "(.*)"$', SETTINGS, re.M).group(1)
+
+
+def settings_without(*names):
+    """A copy of the test settings beside them, as `ssh_host_keys` names a file from where they are."""
+    kept = [line for line in SETTINGS.splitlines() if line.split(" = ")[0] not in names]
+    path = f"{directory}/questions.toml"
+    with open(path, "w") as file:
+        file.write("\n".join(kept) + "\n")
+    return path
+
+
+def without_terminal(*arguments):
+    done = subprocess.run([installer, *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=WAIT)
+    return done.returncode, done.stdout + done.stderr
+
+
+def at_terminal(arguments, steps):
+    """Runs the installer on a terminal of its own and types each answer once the text before it has come."""
+    ours, theirs = pty.openpty()
+    child = subprocess.Popen([installer, *arguments], stdin=theirs, stdout=theirs, stderr=theirs,
+                             start_new_session=True)
+    os.close(theirs)
+    output, seen, deadline = "", 0, time.monotonic() + WAIT
+    steps = list(steps)
+    while time.monotonic() < deadline:
+        if steps and steps[0][0] in output[seen:]:
+            expected, answer = steps.pop(0)
+            seen = output.index(expected, seen) + len(expected)
+            if answer is not None:  # `None`: only waited for
+                os.write(ours, answer if isinstance(answer, bytes) else answer.encode() + b"\n")
+        if not select.select([ours], [], [], 0.2)[0]:
+            if child.poll() is not None:
+                break
+            continue
+        try:
+            read = os.read(ours, 4096)
+        except OSError:  # the other end is closed
+            break
+        if not read:
+            break
+        output += read.decode(errors="replace")
+    else:
+        os.killpg(child.pid, signal.SIGTERM)
+        output += "\n(stopped by the test: it did not end)"
+    os.close(ours)
+    return child.wait(), output + ("" if not steps else f"\n(never came: {steps[0][0]!r})")
+
+
+def state():
+    """What an install would change: the file system of the partition, the partition table, what is mounted."""
+    def run(*command):
+        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
+    root = os.path.realpath("/dev/disk/by-partuuid/" + value("root").removeprefix("PARTUUID="))
+    disk = "/dev/" + run("lsblk", "-dno", "PKNAME", root).strip()
+    return (run("blkid", "-p", "-o", "export", root), run("sfdisk", "-d", disk), run("findmnt", "-rn", "-S", root),
+            sorted(name for name in os.listdir("/var/tmp") if name.startswith("cachyos-headless-installer.")))
+
+
+failed = []
+
+
+def case(name, result, status, has=(), lacks=()):
+    code, output = result
+    problems = [f"exit status {code}"] if (code == 0) != (status == 0) else []
+    problems += [f"lacks {text!r}" for text in has if text not in output]
+    problems += [f"has {text!r}" for text in lacks if text in output]
+    print(("FAILED  " if problems else "ok      ") + name + "".join(f"\n        {problem}" for problem in problems))
+    if problems:
+        failed.append(name)
+        print("\n".join("        | " + line for line in output.splitlines()[-25:]))
+
+
+FIRST = "Install as shown above? Type `yes` to go on: "
+SECOND = "will be formatted: everything on it is lost. Type `yes` to go on: "
+STOPPED = "Stopped: nothing was changed"
+before = state()
+full = f"{directory}/test.toml"
+try:
+    case("`--check` shows the plan and asks nothing", without_terminal("--check", full), 0,
+         has=["What the install will do"], lacks=["Type `yes`"])
+    case("`--check` names a required setting the file lacks",
+         without_terminal("--check", settings_without("root")), 1, has=["`root` has no value"])
+    case("without a terminal: a required setting the file lacks is an error",
+         without_terminal(settings_without("user_name")), 1,
+         has=["`user_name` has no value", "no terminal to ask on"])
+    case("without a terminal: so is a password the file lacks",
+         without_terminal("--yes", settings_without("password_hash")), 1,
+         has=["`password_hash` has no value", "no terminal to ask on"], lacks=["will be formatted"])
+    case("without a terminal and without `--yes`: nothing to confirm on",
+         without_terminal(full), 1, has=["`--yes` installs without asking"], lacks=[STOPPED])
+
+    asked = settings_without("root", "esp", "host_name", "user_name", "password_hash")
+    case("at a terminal: what the file lacks is asked, a wrong answer asked again, and `no` stops",
+         at_terminal([asked], [
+             ("The partition to format and install onto", "nonsense"),
+             ("not `nonsense`", None),
+             ("The partition to format and install onto", value("root")),
+             ("The EFI system partition", value("esp")),
+             ("The computer's host name", "not a name!"),
+             ("only letters, digits and `-`", None),
+             ("The computer's host name", value("host_name")),
+             ("The user's login name", value("user_name")),
+             (f"Password for `{value('user_name')}` and `root`: ", PASSWORD),
+             ("Again: ", "another"),
+             ("the two differ", None),
+             ("Password for", PASSWORD),
+             ("Again: ", PASSWORD),
+             (FIRST, "no"),
+         ]), 1, has=["What the install will do", STOPPED], lacks=[PASSWORD, "will be formatted"])
+    case("at a terminal: `yes`, then `no` to the partition that is named",
+         at_terminal([full], [(FIRST, "yes"), (SECOND, "no")]), 1, has=[STOPPED])
+    case("at a terminal: anything but `yes` stops",
+         at_terminal([full], [(FIRST, "y")]), 1, has=[STOPPED], lacks=["will be formatted"])
+    case("at a terminal: so does the end of the input",
+         at_terminal([full], [(FIRST, b"\x04")]), 1, has=[STOPPED], lacks=["will be formatted"])
+finally:
+    if os.path.exists(f"{directory}/questions.toml"):
+        os.remove(f"{directory}/questions.toml")
+
+unchanged = state() == before
+print(("ok      " if unchanged else "FAILED  ") + "the disk is as it was, and nothing is left mounted or in `/var/tmp`")
+sys.exit(1 if failed or not unchanged else 0)

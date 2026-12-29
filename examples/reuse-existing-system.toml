@@ -1,0 +1,46 @@
+# An example with the choices of a real install: CachyOS beside another Linux that is installed already, whichever that
+# is. The computer goes on starting that system, and CachyOS uses its home directory, swap file and SSH host keys too.
+# The ids and the names are made up: put in your own, `lsblk -o NAME,SIZE,FSTYPE,UUID,PARTUUID` lists the ids.
+# `settings.toml` explains each setting.
+root = "PARTUUID=11111111-2222-4333-8444-555555555505"
+esp = "PARTUUID=11111111-2222-4333-8444-555555555501"
+# the UUID that the existing system's boot menu names in its entry for CachyOS (a file of `/etc/grub.d`), which
+# then goes on working; without such an entry, leave this out
+root_uuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+
+host_name = "cachyos-pc"
+user_name = "alice"
+# empty: asked for as the install starts
+password_hash = ""
+user_shell = "/usr/bin/zsh"
+# Chinese, with dates and numbers as the United States writes them
+locale = "zh_CN.UTF-8"
+numbers_dates_locale = "en_US.UTF-8"
+keymap = "us"
+timezone = "America/New_York"
+kernels = ["linux-cachyos", "linux-cachyos-lts"]
+desktop = "kde"
+# the computer goes on starting the existing system
+boot_entry = "last"
+
+additional_package_groups = ["Printing-Support"]
+additional_packages = [
+  "cups-browsed", "fcitx5-im", "fcitx5-chinese-addons", "fcitx5-rime", "flatpak", "github-cli", "pass", "jq",
+  "shellcheck", "ripgrep", "neovim", "podman", "busybox", "go", "xcape", "flameshot", "brave-bin", "cursor-bin",
+  "onlyoffice-bin",
+]
+excluded_packages = ["cachyos-fish-config"]
+# the existing system's keys, in the file `ssh-host-keys` beside this one, so that other computers take both
+# systems for one host
+ssh_host_keys = "ssh-host-keys"
+# for a mainboard on which the graphics card does not come up without them
+kernel_parameters = "pci=realloc pcie_ports=native"
+# The home directory and the swap file of the existing system, as its own `/etc/fstab` has them: here two subvolumes
+# of a btrfs. Partitions of their own would be:
+#   UUID=<UUID> /home ext4 defaults,noatime 0 2
+#   UUID=<UUID> none swap defaults 0 0
+fstab = """
+UUID=99999999-8888-4777-8666-555555555555 /home btrfs subvol=/@home,defaults,noatime 0 0
+UUID=99999999-8888-4777-8666-555555555555 /swap btrfs subvol=/@swap,defaults,noatime 0 0
+/swap/swapfile none swap defaults 0 0
+"""

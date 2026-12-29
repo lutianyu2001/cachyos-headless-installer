@@ -71,6 +71,13 @@ CPMAddPackage(
   EXCLUDE_FROM_ALL YES
 )
 CPMAddPackage(
+  NAME yaml-cpp
+  GITHUB_REPOSITORY jbeder/yaml-cpp
+  GIT_TAG yaml-cpp-0.9.0
+  OPTIONS "YAML_CPP_BUILD_TESTS OFF" "YAML_CPP_BUILD_TOOLS OFF" "YAML_CPP_BUILD_CONTRIB OFF" "YAML_CPP_INSTALL OFF"
+  EXCLUDE_FROM_ALL YES
+)
+CPMAddPackage(
    NAME doctest
    GITHUB_REPOSITORY doctest/doctest
    GIT_TAG v2.5.3
@@ -100,8 +107,25 @@ target_compile_features(project_options INTERFACE cxx_std_26)
 add_executable(${PROJECT_NAME}
    src/definitions.hpp
    src/install_observers.cpp src/install_observers.hpp
+   src/headless/ask.cpp src/headless/ask.hpp
+   src/headless/boot_entry.cpp src/headless/boot_entry.hpp
+   src/headless/environment.cpp src/headless/environment.hpp
+   src/headless/files.cpp src/headless/files.hpp
+   src/headless/format.cpp src/headless/format.hpp
+   src/headless/install.cpp src/headless/install.hpp
+   src/headless/messages.cpp src/headless/messages.hpp
+   src/headless/others.cpp src/headless/others.hpp
+   src/headless/packages.cpp src/headless/packages.hpp
+   src/headless/post_install.cpp src/headless/post_install.hpp
+   src/headless/prepare.cpp src/headless/prepare.hpp
+   src/headless/run.cpp src/headless/run.hpp
+   src/headless/settings.cpp src/headless/settings.hpp
+   src/headless/signals.cpp src/headless/signals.hpp
+   src/headless/target.cpp src/headless/target.hpp
    src/main.cpp
    )
+# the program's name; the project and its libraries keep theirs
+set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME cachyos-headless-installer)
 # Link this 'library' to use the warnings specified in CompilerWarnings.cmake
 add_library(project_warnings INTERFACE)
 set_project_warnings(project_warnings)
@@ -131,7 +155,8 @@ if(COS_INSTALLER_BUILD_TESTS)
    add_subdirectory(tests)
 endif()
 
-target_link_libraries(${PROJECT_NAME} PRIVATE project_warnings project_options tui_includes spdlog::spdlog fmt::fmt gucc::gucc cachyos::installer-lib)
+target_link_libraries(${PROJECT_NAME} PRIVATE project_warnings project_options tui_includes spdlog::spdlog fmt::fmt gucc::gucc cachyos::installer-lib
+   tomlplusplus::tomlplusplus yaml-cpp::yaml-cpp cpr::cpr)
 
 option(ENABLE_UNITY "Enable Unity builds of projects" OFF)
 if(ENABLE_UNITY)

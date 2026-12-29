@@ -7,35 +7,44 @@
 # It starts through CachyOS's own boot loader, or, given `<MENU_ENTRY>` (for GRUB), through the menu entry in that file:
 # the one another system's boot menu has for this CachyOS (a file of `/etc/grub.d`), with the test disk's UUID put in.
 # The report service and the menu entry it adds to the test disk are removed again. Reads the settings of the install
-# from `<DIR>/test.conf`, and needs the container image that `install-cachyos` builds.
+# from `<DIR>/test.toml`. It opens the installed system in a container that has the tools for every file system,
+# built from the `Containerfile` beside this file when it is not there (podman).
 set -eu
 dir=$1
 entry=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
-BOOT_LOADER=grub ROOT_FILE_SYSTEM=btrfs ENCRYPT_ROOT=no ENCRYPTION_PASSPHRASE=''
-# shellcheck disable=SC1091
-. "$dir/test.conf"
+# a setting of the install, or what it is when the file leaves it out
+setting() {
+  value=$(sed -n "s/^$1 = \"\\{0,1\\}\\([^\"]*\\)\"\\{0,1\\}\$/\\1/p" "$dir/test.toml")
+  printf '%s\n' "${value:-$2}"
+}
+BOOT_LOADER=$(setting boot_loader grub)
+ROOT_FILE_SYSTEM=$(setting root_file_system btrfs)
+ENCRYPT_ROOT=$(setting encrypt_root false)
+ENCRYPTION_PASSPHRASE=$(setting encryption_passphrase '')
+image=localhost/cachyos-headless-installer-test
+podman image exists "$image" || podman build -q -t "$image" -f "$here/Containerfile" "$here" > /dev/null
 loop=$(losetup -nO NAME -j "$dir/disk.img" | head -n 1)
 rm -f "$dir/menu-entry"
 [ -z "$entry" ] || cp "$entry" "$dir/menu-entry"
 # Opening a ZFS pool or an encrypted partition loads a kernel module, which goes again at the end unless it was
 # there before.
 module=''
-if [ "$ROOT_FILE_SYSTEM" = zfs ]; then module=zfs; elif [ "$ENCRYPT_ROOT" = yes ]; then module=dm_crypt; fi
+if [ "$ROOT_FILE_SYSTEM" = zfs ]; then module=zfs; elif [ "$ENCRYPT_ROOT" = true ]; then module=dm_crypt; fi
 [ -z "$module" ] || [ -d "/sys/module/$module" ] || trap 'modprobe -r "$module" 2> /dev/null || true' EXIT
 # add or remove the report, in the container that can open every file system
 change() {
   set -- "$1" --device "${loop}p5"
   if [ "$ROOT_FILE_SYSTEM" = zfs ]; then
     set -- "$@" --device /dev/zfs
-  elif [ "$ENCRYPT_ROOT" = yes ]; then
+  elif [ "$ENCRYPT_ROOT" = true ]; then
     set -- "$@" --device /dev/mapper/control --cap-add MKNOD -e DM_DISABLE_UDEV=1 \
       --device-cgroup-rule "b $(awk '$2 == "device-mapper" {print $1}' /proc/devices):* rwm"
   fi
   action=$1
   shift
   podman run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-    --security-opt unmask=ALL "$@" -v "$here:/work:ro" -v "$dir:/test:ro" localhost/cachyos-headless-installer \
+    --security-opt unmask=ALL "$@" -v "$here:/work:ro" -v "$dir:/test:ro" "$image" \
     /work/test-root "$action" "${loop}p5" < /dev/null
 }
 change add
@@ -54,7 +63,7 @@ type_text() {
   for key in $(printf '%s' "$1" | sed 's/./& /g'); do monitor "sendkey $key"; done
   monitor "sendkey ret"
 }
-if [ "$ENCRYPT_ROOT" = yes ]; then
+if [ "$ENCRYPT_ROOT" = true ]; then
   # GRUB asks before its menu; the others start the kernel, which asks
   case $BOOT_LOADER in grub) sleep 20 ;; *) sleep 60 ;; esac
   monitor "screendump $dir/unlock.ppm"

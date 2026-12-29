@@ -1,19 +1,15 @@
 list(APPEND test_SOURCES
-        ${CMAKE_SOURCE_DIR}/src/installer_state.cpp
-        ${CMAKE_SOURCE_DIR}/src/utils.cpp
-        ${CMAKE_SOURCE_DIR}/src/disk.cpp
-        ${CMAKE_SOURCE_DIR}/src/drivers.cpp
-        ${CMAKE_SOURCE_DIR}/src/widgets.cpp
-        ${CMAKE_SOURCE_DIR}/src/follow_process_log.cpp
         ${CMAKE_SOURCE_DIR}/src/install_observers.cpp
-        ${CMAKE_SOURCE_DIR}/src/crypto.cpp
-        ${CMAKE_SOURCE_DIR}/src/misc.cpp
-        ${CMAKE_SOURCE_DIR}/src/simple_tui.cpp
-        ${CMAKE_SOURCE_DIR}/src/tui.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/files.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/messages.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/packages.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/run.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/settings.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/signals.cpp
 )
 
 add_library(test_libreq STATIC ${test_SOURCES})
-target_link_libraries(test_libreq PUBLIC tui_includes cachyos-installer-lib_static PRIVATE project_warnings project_options spdlog::spdlog fmt::fmt ftxui::component ctre::ctre tomlplusplus::tomlplusplus)
+target_link_libraries(test_libreq PUBLIC tui_includes cachyos-installer-lib_static PRIVATE project_warnings project_options spdlog::spdlog fmt::fmt ctre::ctre tomlplusplus::tomlplusplus yaml-cpp::yaml-cpp)
 if(NOT ENABLE_DEVENV)
   target_link_libraries(test_libreq PRIVATE cpr::cpr)
 endif()
@@ -23,6 +19,8 @@ endif()
 #############################################################################
 
 file(GLOB files unit-*.cpp)
+# the demos of the menus need the menus' sources, which are not built
+list(FILTER files EXCLUDE REGEX "unit-(exec-interactive|proccess-tailing)\\.cpp$")
 
 # Interactive demos
 set(interactive_tests test-exec-interactive test-with-restored-io test-proccess-tailing)
@@ -37,7 +35,7 @@ foreach(file ${files})
         $<$<CXX_COMPILER_ID:GNU>:-Wno-deprecated-declarations>
     )
     target_include_directories(${testcase} PRIVATE ${CMAKE_SOURCE_DIR}/gucc/tests)
-    target_link_libraries(${testcase} PRIVATE project_warnings project_options test_libreq gucc::testing spdlog::spdlog fmt::fmt ftxui::component ctre::ctre tomlplusplus::tomlplusplus doctest::doctest)
+    target_link_libraries(${testcase} PRIVATE project_warnings project_options test_libreq gucc::testing spdlog::spdlog fmt::fmt ctre::ctre tomlplusplus::tomlplusplus doctest::doctest)
     if(NOT ENABLE_DEVENV)
       target_link_libraries(${testcase} PRIVATE cpr::cpr)
     endif()

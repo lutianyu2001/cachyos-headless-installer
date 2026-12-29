@@ -1,167 +1,251 @@
 #include "definitions.hpp"
-#include "install_observers.hpp"
 
-// import cachyos
-#include "cachyos/installer_config.hpp"
-#include "cachyos/logging.hpp"
-#include "cachyos/run_from_config.hpp"
-#include "cachyos/session.hpp"
-#include "cachyos/system.hpp"
+#include "headless/boot_entry.hpp"
+#include "headless/environment.hpp"
+#include "headless/format.hpp"
+#include "headless/install.hpp"
+#include "headless/messages.hpp"
+#include "headless/others.hpp"
+#include "headless/prepare.hpp"
+#include "headless/run.hpp"
+#include "headless/signals.hpp"
 
-// import gucc
-#include "gucc/file_utils.hpp"
-#include "gucc/io_utils.hpp"
-#include "gucc/process.hpp"
-#include "gucc/string_utils.hpp"
+#include <fcntl.h>   // for open, O_WRONLY, O_CREAT, O_TRUNC, O_CLOEXEC
+#include <unistd.h>  // for geteuid, execvp, close
 
-#include <unistd.h>  // for ttyname, STDIN_FILENO
-
-#include <expected>     // for expected, unexpected
-#include <iostream>     // for cin
+#include <chrono>       // for seconds
+#include <filesystem>   // for exists, is_directory
 #include <string>       // for string
 #include <string_view>  // for string_view
-#include <utility>      // for move
+#include <thread>       // for sleep_for
+#include <vector>       // for vector
 
-#include <fmt/compile.h>
-#include <fmt/core.h>
-#include <spdlog/spdlog.h>
+#include <fmt/format.h>
 
+namespace fs = std::filesystem;
 using namespace std::string_literals;
 using namespace std::string_view_literals;
 
-// TODO(vnepogodin): refactor using argparse
-constexpr std::string_view kUsageMsg = R"(
-Usage: cachyos-installer [--config <path>] [--dry-run] [--version]
-
-  --config <path>  Read installer config from <path> (default: ./settings.json).
-                   There is only headless mode: the install does what the
-                   config says and asks nothing more. A config without
-                   `"headless_mode": true` is asked about once before that.
-  --dry-run        Log every system-changing command instead of running it.
-  --version        Print version and exit.
-  --help           Show this help and exit.
-
-Must be run as root with an active network connection.
-)";
-
 namespace {
 
-// Asks on the terminal whether to go on, and takes anything but y or yes, also no answer at all, for a no.
-auto confirmed(std::string_view question) noexcept -> bool {
-    fmt::print("{} [y/N] ", question);
-    std::fflush(stdout);
+constexpr std::string_view kUsage = R"(Installs CachyOS onto one partition of this computer, without anyone attending it: the settings come from a
+file, and whatever the file leaves out is asked at the start. Only that partition is formatted, and only CachyOS's
+boot loader is written to the EFI system partition; other systems on the disk stay as they are.
 
-    std::string answer{};
-    if (!std::getline(std::cin, answer)) {
-        return false;
-    }
-    return answer == "y"sv || answer == "Y"sv || answer == "yes"sv;
-}
+Usage:
+  cachyos-headless-installer <SETTINGS>           asks what is missing, shows the plan, and installs once both
+                                                  questions are answered with `yes`
+  cachyos-headless-installer --yes <SETTINGS>     installs without the two questions
+  cachyos-headless-installer --check <SETTINGS>   checks the settings and the partitions, changes nothing
 
-// There is only headless mode: a config that does not set "headless_mode" is installed from in headless mode too,
-// once the user has agreed to that. A config that is missing is an error.
-auto parse_config(std::string_view config_path) noexcept -> std::expected<cachyos::installer::InstallerConfig, std::string> {
-    spdlog::info("CachyOS installer version '{}'", INSTALLER_VERSION);
+  --cache-dir <DIR>   keep what is downloaded (CachyOS's root file system, the packages) in <DIR> for another run
+  --version           print the version
+  --help              print this
 
-    const auto file_content = gucc::file_utils::read_whole_file(config_path);
-    if (file_content.empty()) {
-        return std::unexpected("not found or empty"s);
-    }
+<SETTINGS> is a TOML file. Runs as root, on a computer started in UEFI mode, with a connection to the internet.
+)";
 
-    auto config = cachyos::installer::parse_installer_config(file_content);
-    if (!config) {
-        return std::unexpected(std::move(config.error()));
-    }
-    if (!config->headless_mode) {
-        const auto question = fmt::format("`\"headless_mode\": true` was not found in the config `{}`.\n"
-                                          "This installer only has headless mode: it installs what the config says and asks "
-                                          "nothing more.\nInstall in headless mode anyway?",
-            config_path);
-        if (!confirmed(question)) {
-            return std::unexpected("it does not set `\"headless_mode\": true`, and going on was not confirmed"s);
+constexpr auto kLog = "/var/log/cachyos-headless-installer.log"sv;
+// what `pacman` says when a mirror fails in the middle of the downloads, or serves a database it is updating
+constexpr auto kDownloadFailures = {"failed retrieving file"sv, "download library error"sv, "failed to synchronize all databases"sv};
+
+// what an install that was cut short leaves open in the kernel, and a kernel module loaded for the install
+class Kernel final {
+ public:
+    Kernel(headless::Environment& environment, const headless::Settings& settings) noexcept
+      : m_environment(environment), m_settings(settings) { }
+    ~Kernel() {
+        std::error_code failed{};
+        const bool pool   = m_settings.root_file_system == "zfs"sv && fs::is_directory(fmt::format("/proc/spl/kstat/zfs/{}", headless::kPool), failed);
+        const bool mapped = m_settings.root_file_system != "zfs"sv && fs::exists(fmt::format("/dev/mapper/{}", headless::kMapper), failed);
+        if (m_installing && (pool || mapped)) {
+            static_cast<void>(m_environment.run([&] {
+                headless::release(m_settings);
+                return 0;
+            }));
         }
-        config = cachyos::installer::parse_installer_config(file_content, true);
-        if (!config) {
-            return std::unexpected(std::move(config.error()));
+        // it goes again, unless something else has come to use it
+        if (!m_loaded.empty()) {
+            static_cast<void>(headless::run({"modprobe", "-r", m_loaded}, {.quiet = true}));
         }
     }
-    if (auto validation = cachyos::installer::validate_headless_config(*config); !validation) {
-        return std::unexpected(gucc::utils::join(validation.error(), "; "sv));
+    Kernel(const Kernel&)                    = delete;
+    Kernel(Kernel&&)                         = delete;
+    auto operator=(const Kernel&) -> Kernel& = delete;
+    auto operator=(Kernel&&) -> Kernel&      = delete;
+
+    [[nodiscard]] auto load(const std::string& module) noexcept -> bool {
+        std::error_code failed{};
+        const bool there = fs::is_directory(fmt::format("/sys/module/{}", module), failed);
+        if (!headless::run({"modprobe", module}).ok()) {
+            return false;
+        }
+        if (!there) {
+            m_loaded = module;
+        }
+        return true;
     }
-    if (config->server_mode) {
-        spdlog::info("Server profile enabled!");
+    void installing() noexcept { m_installing = true; }
+
+ private:
+    headless::Environment& m_environment;
+    const headless::Settings& m_settings;
+    std::string m_loaded{};
+    bool m_installing{false};
+};
+
+auto install(const headless::Prepared& prepared, const std::string& cache) noexcept -> int {
+    using namespace headless;
+    const auto& settings = prepared.settings;
+    const auto& target   = prepared.target;
+
+    const int log = ::open(std::string{kLog}.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (log < 0) {
+        error(fmt::format("could not write the log `{}`", kLog));
+        return 1;
     }
-    return config;
+    const auto stopped = [&](std::string_view why) {
+        error(why);
+        ::close(log);
+        return interrupted() != 0 ? 128 + interrupted() : 1;
+    };
+
+    msg("Preparing the environment of the install");
+    auto environment = Environment::make(log, cache);
+    if (!environment) {
+        return stopped(environment.error());
+    }
+    Kernel kernel{**environment, settings};
+    if (settings.root_file_system == "zfs"sv && !kernel.load("zfs")) {
+        return stopped("the ZFS kernel module does not load");
+    }
+    if (settings.root_file_system != "zfs"sv && settings.encrypt_root && !kernel.load("dm_crypt")) {
+        return stopped("the kernel module for encrypted devices (`dm_crypt`) does not load");
+    }
+    const auto& shared = (*environment)->shared();
+    if ((*environment)->run([&] { return make_ready(prepared, shared, (*environment)->direct()); }) != 0) {
+        return stopped("could not prepare the install; nothing was changed");
+    }
+
+    const auto before = look_at_others(target);
+    if (!before.seen) {
+        return stopped("could not read the partition table, the boot entries and the EFI system partition; nothing was changed");
+    }
+
+    // A mirror that fails in the middle of the downloads ends the installer. What was downloaded is kept, so the
+    // install is started again, three times at most; any other failure ends it at once.
+    msg("Installing CachyOS");
+    kernel.installing();
+    int status{};
+    for (int attempt = 1;; ++attempt) {
+        bool download_failed{false};
+        status = (*environment)->run([&] { return install_once(prepared, shared); }, [&](std::string_view line) {
+            for (const auto failure : kDownloadFailures) {
+                download_failed = download_failed || line.contains(failure);
+            }
+        });
+        if (status == 0 || !download_failed || attempt == 3 || interrupted() != 0) {
+            if (status != 0 && download_failed) {
+                error(fmt::format("the installer could not download the packages, tried {} times", attempt));
+            }
+            break;
+        }
+        msg(fmt::format("Downloading the packages failed: starting the install again (attempt {} of 3)", attempt + 1));
+        std::this_thread::sleep_for(std::chrono::seconds{20});
+    }
+
+    msg("Checking that nothing else changed");
+    const auto after = look_at_others(target);
+    if (!after.seen) {
+        warning("could not read the partition table, the boot entries and the EFI system partition again");
+    } else if (others_changed(before, after)) {
+        warning("the partition table, the boot entries or other files of the EFI partition changed, as listed above");
+    } else {
+        msg2("the partition table, the boot entries and the other systems' boot files are as they were");
+    }
+    if (status != 0) {
+        return stopped(fmt::format("the install did not finish, see `{}`. It can be run again.", kLog));
+    }
+
+    const auto entry = set_boot_entry(prepared);
+    if (!entry) {
+        return stopped(entry.error());
+    }
+    ::close(log);
+    msg(fmt::format("Done. CachyOS is installed on `{}`", target.root_dev));
+    if (entry->empty()) {
+        msg2("the firmware has no boot entry for it: start it from another system's boot menu");
+    } else if (first_boot_entry() != *entry) {
+        msg2(fmt::format("to start it once: `efibootmgr --bootnext {}`, then restart; or choose CachyOS in the firmware's boot menu", *entry));
+    } else {
+        msg2("restart to start it");
+    }
+    return 0;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string config_path{"settings.json"};
-    bool dry_run{false};
+    using namespace headless;
+    std::string settings_file{};
+    std::string cache{};
+    PrepareOptions options{};
     for (int i = 1; i < argc; ++i) {
-        const std::string_view arg{argv[i]};
-        if (arg == "--help"sv || arg == "-h"sv) {
-            fmt::print("{}", kUsageMsg);
+        const std::string_view argument{argv[i]};
+        if (argument == "--help"sv || argument == "-h"sv) {
+            fmt::print("{}", kUsage);
             return 0;
         }
-        if (arg == "--version"sv || arg == "-v"sv) {
-            fmt::print("cachyos-installer {}\n", INSTALLER_VERSION);
+        if (argument == "--version"sv) {
+            fmt::print("cachyos-headless-installer {}\n", INSTALLER_VERSION);
             return 0;
         }
-        if (arg == "--dry-run"sv) {
-            dry_run = true;
-        } else if (arg == "--config"sv) {
-            if (i + 1 >= argc) {
-                fmt::print(stderr, "--config requires a path argument\n");
-                return 1;
-            }
-            config_path = argv[++i];
-        } else if (const auto path = gucc::utils::strip_prefix(arg, "--config="sv)) {
-            config_path = *path;
+        if (argument == "--check"sv) {
+            options.check_only = true;
+        } else if (argument == "--yes"sv) {
+            options.yes = true;
+        } else if (argument == "--cache-dir"sv && i + 1 < argc) {
+            cache = argv[++i];
+        } else if (argument.starts_with('-') || !settings_file.empty()) {
+            error(fmt::format("unknown option `{}` (see `--help`)", argument));
+            return 1;
         } else {
-            fmt::print(stderr, "unknown argument '{}' (try --help)\n", arg);
+            settings_file = argument;
+        }
+    }
+    if (settings_file.empty()) {
+        error("no settings file given (see `--help`)");
+        return 1;
+    }
+    // everything it does needs root
+    if (::geteuid() != 0) {
+        if (!installed("sudo"sv)) {
+            error("this has to run as root");
             return 1;
         }
-    }
-
-    // shared logger needs to be installed in own registry
-    spdlog::set_default_logger(cachyos::installer::logging::init());
-
-#ifndef NDEVENV
-    // dev builds never touch the system unless explicitly forced.
-    dry_run = dry_run || gucc::utils::safe_getenv("DIRTY_CMD_RUN") != "1";
-#endif
-    gucc::utils::default_runner().set_dry_run(dry_run);
-
-    // setterm writes escape codes, so it must run on the real terminal
-    if (const char* tty = ::ttyname(STDIN_FILENO); tty != nullptr && std::string_view{tty}.starts_with("/dev/tty")) {
-        gucc::utils::run_interactive({"/usr/bin/setterm"s, "-blank"s, "0"s, "-powersave"s, "off"s});
-    }
-
-    const auto config = parse_config(config_path);
-    if (!config) {
-        error_inter("Not installing from config `{}`: {}\n", config_path, config.error());
+        // by its own path: `sudo` looks a bare name up elsewhere than the shell did
+        std::error_code failed{};
+        auto self = fs::read_symlink("/proc/self/exe", failed).string();
+        std::vector<char*> again{const_cast<char*>("sudo"), const_cast<char*>("--"), failed ? argv[0] : self.data()};  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+        again.insert(again.end(), argv + 1, argv + argc);
+        again.push_back(nullptr);
+        ::execvp("sudo", again.data());
+        error("could not start `sudo`");
         return 1;
     }
-    if (!dry_run && !cachyos::installer::check_root()) {
-        error_inter("Installer must be launched with root privileges!\n");
-        return 1;
-    }
-    cachyos::installer::logging::attach_stdout_sink();
 
-    cachyos::installer::InstallSession session{gucc::utils::default_runner()};
-    tui::detail::ScriptStdoutObserver script_output;
-    const auto output_handle = session.add_observer(script_output);
-
-    spdlog::info("Running installer in headless mode");
-    const auto result = cachyos::installer::run_from_config(*config, session);
-    for (const auto& warn : result.warnings) {
-        spdlog::warn("install warning: {}", warn);
+    watch_signals();
+    const auto prepared = prepare(settings_file, options);
+    if (!prepared) {
+        // without a message: the user declined, which was said already
+        if (!prepared.error().empty()) {
+            error(prepared.error());
+        }
+        return interrupted() != 0 ? 128 + interrupted() : 1;
     }
-    for (const auto& err : result.errors) {
-        spdlog::error("install error: {}", err);
+    if (options.check_only) {
+        return 0;
     }
-    spdlog::shutdown();
-    return result.success ? 0 : 1;
+    const int status = install(*prepared, cache);
+    return interrupted() != 0 ? 128 + interrupted() : status;
 }

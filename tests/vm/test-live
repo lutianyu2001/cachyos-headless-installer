@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Starts a live system (the ISO of Linux Mint or CachyOS) in a virtual machine with the test disk, and installs
-CachyOS from it the way a person would: mounts the partition the scripts are on, runs install-cachyos, types the
-password (test), the passphrase of an encrypted disk (testtest) and answers yes. BOOT_ENTRY=first in the environment
-asks for that setting in place of last.
+CachyOS from it the way a person would: mounts the partition the program is on, runs cachyos-headless-installer,
+types the password (test), the passphrase of an encrypted disk (testtest) and answers yes. BOOT_ENTRY=first in the
+environment asks for that setting in place of last.
 
-  sudo ./make-test-disk <DIR>
+  sudo ./make-test-disk <DIR> <INSTALLER>
   sudo ./test-live <DIR> <ISO> <OVMF_CODE> <OVMF_VARS>
   sudo ./boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS>     then shows that what was installed starts
 
-What the live system prints goes to <DIR>/live.log. Its exit status is that of install-cachyos.
+What the live system prints goes to <DIR>/live.log. Its exit status is that of cachyos-headless-installer.
 """
 import os, re, shutil, socket, subprocess, sys, tempfile, time
 
@@ -107,11 +107,11 @@ try:
     expect(rb"READY", 30)
     say("until getent hosts github.com > /dev/null; do sleep 1; done; echo ONLIN''E")
     expect(rb"ONLINE", 120)
-    tool = "/mnt/tester/cachyos-headless-installer/headless_install"
+    tool = "/mnt/tester/install"
     say("mount -o subvol=@home UUID=22222222-2222-4222-8222-222222222204 /mnt")
     if os.environ.get("BOOT_ENTRY"):
-        say(f"sed -i 's/^BOOT_ENTRY=.*/BOOT_ENTRY={os.environ['BOOT_ENTRY']}/' {tool}/test.conf")
-    say(f"efibootmgr; {tool}/install-cachyos {tool}/test.conf; echo STATU''S=$?")
+        say(f"""sed -i 's/^boot_entry = .*/boot_entry = "{os.environ['BOOT_ENTRY']}"/' {tool}/test.toml""")
+    say(f"efibootmgr; {tool}/cachyos-headless-installer {tool}/test.toml; echo STATU''S=$?")
     secret = "test"
     while True:
         seen_now = expect(rb"Password for [^:]*: |Passphrase [^:]*: |Again: |Type .yes. to go on: |STATUS=(\d+)", 3000)

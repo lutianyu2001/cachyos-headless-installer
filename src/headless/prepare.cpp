@@ -1,0 +1,162 @@
+#include "headless/prepare.hpp"
+#include "headless/ask.hpp"
+#include "headless/messages.hpp"
+#include "headless/run.hpp"
+
+#include <utility>  // for move
+
+#include <fmt/format.h>
+
+using namespace std::string_literals;
+using namespace std::string_view_literals;
+
+namespace headless {
+
+namespace {
+
+// what a person is asked for a required setting the file leaves out
+auto question_for(std::string_view name) noexcept -> std::string_view {
+    if (name == "root"sv) {
+        return "The partition to format and install onto (`PARTUUID=<...>` or a device such as `/dev/nvme0n1p5`)"sv;
+    }
+    if (name == "esp"sv) {
+        return "The EFI system partition, which only gets the boot loader (`PARTUUID=<...>` or a device)"sv;
+    }
+    if (name == "host_name"sv) {
+        return "The computer's host name"sv;
+    }
+    return "The user's login name"sv;
+}
+
+auto value_of(Settings& settings, std::string_view name) noexcept -> std::string& {
+    if (name == "root"sv) {
+        return settings.root;
+    }
+    if (name == "esp"sv) {
+        return settings.esp;
+    }
+    if (name == "host_name"sv) {
+        return settings.host_name;
+    }
+    return settings.user_name;
+}
+
+// asks for the required settings the file leaves out, each until its value has the right form
+auto ask_missing(Settings& settings, const std::string& file, bool may_ask) noexcept -> std::expected<void, std::string> {
+    const auto missing = missing_settings(settings);
+    if (missing.empty()) {
+        return {};
+    }
+    if (!may_ask) {
+        return std::unexpected(fmt::format("`{}` has no value in `{}`{}", missing.front(), file,
+            can_ask() ? "" : ", and there is no terminal to ask on"));
+    }
+    bool listed{false};
+    for (const auto name : missing) {
+        if (!listed && (name == "root"sv || name == "esp"sv)) {
+            // the partitions there are, to choose from
+            static_cast<void>(run({"lsblk", "-o", "NAME,SIZE,FSTYPE,LABEL,PARTUUID"}, {.show = true}));
+            listed = true;
+        }
+        while (true) {
+            auto answer = ask_line(question_for(name));
+            if (!answer) {
+                return std::unexpected(fmt::format("`{}` has no value in `{}`, and none was typed", name, file));
+            }
+            if (answer->empty()) {
+                continue;
+            }
+            if (const auto problem = check_setting(name, *answer); !problem.empty()) {
+                warning(problem);
+                continue;
+            }
+            value_of(settings, name) = std::move(*answer);
+            break;
+        }
+    }
+    return {};
+}
+
+}  // namespace
+
+auto prepare(const std::string& settings_file, const PrepareOptions& options) noexcept
+    -> std::expected<Prepared, std::string> {
+    auto loaded = load_settings(settings_file);
+    if (!loaded) {
+        return std::unexpected(std::move(loaded.error()));
+    }
+    Prepared prepared{.settings = std::move(*loaded)};
+    auto& settings = prepared.settings;
+
+    if (auto asked = ask_missing(settings, settings_file, !options.check_only && can_ask()); !asked) {
+        return std::unexpected(std::move(asked.error()));
+    }
+
+    msg("Checking the settings and the partitions");
+    if (auto checked = check_settings(settings); !checked) {
+        return std::unexpected(std::move(checked.error()));
+    }
+    auto found = inspect(settings);
+    if (!found) {
+        return std::unexpected(std::move(found.error()));
+    }
+    prepared.target = std::move(*found);
+
+    if (!options.check_only) {
+        const auto no_terminal = [&](std::string_view name) {
+            return std::unexpected(fmt::format("`{}` has no value in `{}`, and there is no terminal to ask on", name, settings_file));
+        };
+        if (settings.password_hash.empty()) {
+            if (!can_ask()) {
+                return no_terminal("password_hash"sv);
+            }
+            // root's too, unless root has one of its own
+            const auto whose = settings.root_password_hash.empty()
+                ? fmt::format("`{}` and `root`", settings.user_name)
+                : fmt::format("`{}`", settings.user_name);
+            auto password = ask_secret(fmt::format("Password for {}", whose), 1);
+            if (!password) {
+                return std::unexpected("no password was typed"s);
+            }
+            prepared.password = std::move(*password);
+        }
+        if (settings.encrypt_root && settings.encryption_passphrase.empty()) {
+            if (!can_ask()) {
+                return no_terminal("encryption_passphrase"sv);
+            }
+            auto passphrase = ask_secret("Passphrase that unlocks the disk when the computer starts", shortest_passphrase(settings));
+            if (!passphrase) {
+                return std::unexpected("no passphrase was typed"s);
+            }
+            prepared.passphrase = std::move(*passphrase);
+        } else {
+            prepared.passphrase = settings.encryption_passphrase;
+        }
+    }
+
+    msg("What the install will do");
+    show_plan(settings, prepared.target);
+    if (options.check_only || options.yes) {
+        return prepared;
+    }
+
+    if (!can_ask()) {
+        return std::unexpected("there is no terminal to confirm on: `--yes` installs without asking"s);
+    }
+    // declining is no error: it is said here, and the caller gets no message to print
+    const auto declined = [] {
+        msg("Stopped: nothing was changed");
+        return std::unexpected(std::string{});
+    };
+    if (!confirmed("Install as shown above?")) {
+        return declined();
+    }
+    const auto& target = prepared.target;
+    if (!confirmed(fmt::format("`{}` ({}, now: {}) will be formatted: everything on it is lost.", target.root_dev,
+            target.size, target.holds))) {
+        return declined();
+    }
+    return prepared;
+}
+
+}  // namespace headless

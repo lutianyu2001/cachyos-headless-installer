@@ -1,8 +1,8 @@
 # cachyos-headless-installer
 
 Installs a clean CachyOS onto one existing partition, unattended, from a running Linux system or a live one. It is
-CachyOS's command-line installer with its menus and its disk partitioning taken out, run by the scripts in
-`headless_install/` from a short settings file.
+one program: CachyOS's command-line installer without its menus and its disk partitioning, told what to install by
+a short settings file.
 
 Only the partition you name is formatted. The partition table, the other partitions and the other systems' boot
 files stay as they are, which each install checks. So does what the computer starts by default, unless you ask
@@ -11,80 +11,84 @@ otherwise.
 ## Requirements
 
 * An x86_64 computer started in UEFI mode, whose disk has an EFI system partition and a partition to install onto.
-* One of:
-    * a running Linux with `podman` (the install runs in a CachyOS container);
-    * a live system of a Debian-based distribution such as Linux Mint (`podman` is installed there by itself);
-    * CachyOS's own live system (the installer is built and run directly).
-* `lsblk`, `findmnt`, `blkid`, `sfdisk`, `efibootmgr` and `sudo`.
+* A Linux system running on it, installed or live, with `lsblk`, `findmnt`, `blkid`, `sfdisk`, `efibootmgr`,
+  `mount` and `tar`.
 * A network connection.
 
-## Usage
+Anywhere but on CachyOS's own live system, the install downloads CachyOS's root file system (437 MB) and unpacks it
+into `/var/tmp`, on a live system into memory. It takes 1.3 GB there and is removed when the install ends.
+
+## Installation
+
+Building the program needs `podman` or Docker:
 
 ```sh
 git clone https://github.com/lutianyu2001/cachyos-headless-installer.git
-cd cachyos-headless-installer/headless_install
-cp example.conf <CONFIG>
+podman build --output <DIR> cachyos-headless-installer
 ```
 
-Put your values into `<CONFIG>`: the two partitions, the names, and what to install. Then:
+This leaves `cachyos-headless-installer` in `<DIR>`: one file, which runs on any x86_64 Linux system. With Docker:
+`docker build -f cachyos-headless-installer/Containerfile --output <DIR> cachyos-headless-installer`.
+
+## Usage
+
+Copy [`examples/settings.toml`](examples/settings.toml), which explains each setting, and put in your values. Then:
 
 ```sh
-./install-cachyos --check <CONFIG>    # shows what would be done, changes nothing
-./install-cachyos <CONFIG>
+sudo ./cachyos-headless-installer --check <SETTINGS>    # shows what would be done, changes nothing
+sudo ./cachyos-headless-installer <SETTINGS>
 ```
 
-The install asks for the password and for the passphrase of an encrypted disk when `<CONFIG>` leaves them empty, and
-once before it formats (`--yes` skips that). After that it needs nobody.
-
-Its output is kept in `headless_install/last-install.log`. An install that failed or was interrupted is run again
-the same way.
-
-```sh
-./install-cachyos --clean    # removes the container image and the downloaded packages
+```text
+==> Checking the settings and the partitions
+==> What the install will do
+  -> format and install onto: `/dev/nvme0n1p5` (100G, now: btrfs, CachyOS)
+  -> as: `btrfs`
+  -> boot loader (`grub`) into: `/dev/nvme0n1p1` (EFI system partition), and as `EFI/Boot/bootx64.efi`
+  -> boot entry of the firmware: none is added or changed
+  -> left as it is: everything else on `/dev/nvme0n1`
+  -> the system: desktop `kde`, `linux-cachyos`, `linux-cachyos-lts`, `zh_CN.UTF-8`, `America/New_York`, host `cachy`, user `alice` (`/usr/bin/zsh`)
+  -> SSH host keys: the 3 given
 ```
+
+The install asks for what `<SETTINGS>` leaves out, shows this plan and asks whether to go on. It then names the
+partition it is about to format and asks once more. After that it needs nobody. `--yes` installs without the two
+questions.
+
+Its output is kept in `/var/log/cachyos-headless-installer.log`. An install that failed or was interrupted is run
+again the same way; `--cache-dir <DIR>` keeps what was downloaded for the next run.
 
 ## Settings
 
-`example.conf` explains each setting. `example-beside-ubuntu.conf` is a filled-in one: CachyOS beside an Ubuntu that
-goes on being the system the computer starts.
+[`examples/reuse-existing-system.toml`](examples/reuse-existing-system.toml) is a filled-in file: CachyOS beside an existing
+Linux, whose home directory, swap file and SSH host keys it uses too.
 
 | Setting | Choices |
 |-|-|
-| `DESKTOP` | `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`, `niri`, `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm`, `openbox`, `none` |
-| `BOOT_LOADER` | `grub`, `systemd-boot`, `refind`, `limine` |
-| `ROOT_FILE_SYSTEM` | `btrfs`, `xfs`, `ext4`, `f2fs`, `zfs` |
-| `ENCRYPT_ROOT` | `yes`, `no` |
-| `KERNELS` | one or more of CachyOS's kernels |
-| `BOOT_ENTRY` | `last` (the computer goes on starting what it starts now), `first`, `none` |
+| `desktop` | `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`, `niri`, `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm`, `openbox`, `none` |
+| `boot_loader` | `grub`, `systemd-boot`, `refind`, `limine` |
+| `root_file_system` | `btrfs`, `xfs`, `ext4`, `f2fs`, `zfs` |
+| `encrypt_root` | `true`, `false` |
+| `kernels` | one or more of CachyOS's kernels |
+| `boot_entry` | `last` (the computer goes on starting what it starts now), `first`, `none` |
 
 Further settings add or leave out packages, keep the SSH host keys, add kernel parameters and add lines to
 `/etc/fstab`, for a home directory that is kept.
 
-## The Installer by Itself
-
-`cachyos-installer --config <SETTINGS_JSON>` is what the scripts run. It installs onto partitions that exist and are
-formatted already, as its JSON config says; `docs/config.md` describes that config, and `examples/` holds some.
-
-Building it needs a C++23 compiler (GCC 14 or Clang 18), CMake and Ninja:
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_CXX_FLAGS='-O2 -DNDEBUG' -DENABLE_DEVENV=OFF
-cmake --build build
-```
-
 ## Testing
 
-The scripts are tried on a disk image, which a virtual machine then starts:
+The unit tests are built with `-DCOS_INSTALLER_BUILD_TESTS=ON` and run by `ctest`. A whole install is tried on a
+disk image, which a virtual machine then starts:
 
 ```sh
-cd headless_install
-sudo ./make-test-disk <DIR>
-./install-cachyos --yes <DIR>/test.conf
-sudo ./boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS>
+sudo tests/vm/make-test-disk <DIR> <INSTALLER>
+sudo <INSTALLER> --yes <DIR>/test.toml
+sudo tests/vm/boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS>
 ```
 
-`make-test-disk <DIR> <SETTING>=<VALUE>...` tries other settings, and `test-live <DIR> <ISO> <OVMF_CODE> <OVMF_VARS>`
-runs the install from a live system's ISO. They need `qemu-system-x86_64` and the firmware files of OVMF.
+`make-test-disk <DIR> <INSTALLER> <SETTING>=<VALUE>...` tries other settings, `test-questions <DIR> <INSTALLER>`
+goes through what the install asks, and `test-live <DIR> <ISO> <OVMF_CODE> <OVMF_VARS>` runs the install from a
+live system's ISO. They need `qemu-system-x86_64`, the firmware files of OVMF and `podman`.
 
 ### Libraries used in this project
 

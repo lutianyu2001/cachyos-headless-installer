@@ -1,0 +1,306 @@
+#include "headless/settings.hpp"
+
+#include <algorithm>   // for all_of, find, none_of
+#include <array>       // for array
+#include <filesystem>  // for path, exists, absolute
+#include <type_traits> // for is_same_v, remove_cvref_t
+#include <utility>     // for pair, move
+#include <variant>     // for variant, visit
+
+#include <fmt/format.h>
+
+#define TOML_EXCEPTIONS 0  // NOLINT(cppcoreguidelines-macro-usage)
+// undefined behaviour on a malformed file otherwise
+#define TOML_ASSERT(expr) static_cast<void>(0)  // NOLINT(cppcoreguidelines-macro-usage)
+#define TOML_ASSUME(expr) static_cast<void>(0)  // NOLINT(cppcoreguidelines-macro-usage)
+#include <toml++/toml.h>
+
+namespace fs = std::filesystem;
+using namespace std::string_view_literals;
+
+namespace headless {
+
+namespace {
+
+using Member = std::variant<std::string Settings::*, bool Settings::*, std::vector<std::string> Settings::*>;
+
+struct Field {
+    std::string_view name;
+    Member member;
+};
+
+// every key a settings file may hold
+const std::array kFields{
+    Field{"root"sv, &Settings::root},
+    Field{"esp"sv, &Settings::esp},
+    Field{"host_name"sv, &Settings::host_name},
+    Field{"user_name"sv, &Settings::user_name},
+    Field{"full_name"sv, &Settings::full_name},
+    Field{"password_hash"sv, &Settings::password_hash},
+    Field{"root_password_hash"sv, &Settings::root_password_hash},
+    Field{"autologin"sv, &Settings::autologin},
+    Field{"user_shell"sv, &Settings::user_shell},
+    Field{"locale"sv, &Settings::locale},
+    Field{"numbers_dates_locale"sv, &Settings::numbers_dates_locale},
+    Field{"keymap"sv, &Settings::keymap},
+    Field{"keymap_variant"sv, &Settings::keymap_variant},
+    Field{"timezone"sv, &Settings::timezone},
+    Field{"kernels"sv, &Settings::kernels},
+    Field{"desktop"sv, &Settings::desktop},
+    Field{"boot_loader"sv, &Settings::boot_loader},
+    Field{"root_file_system"sv, &Settings::root_file_system},
+    Field{"encrypt_root"sv, &Settings::encrypt_root},
+    Field{"encryption_passphrase"sv, &Settings::encryption_passphrase},
+    Field{"boot_entry"sv, &Settings::boot_entry},
+    Field{"additional_package_groups"sv, &Settings::additional_package_groups},
+    Field{"additional_packages"sv, &Settings::additional_packages},
+    Field{"excluded_packages"sv, &Settings::excluded_packages},
+    Field{"ssh_host_keys"sv, &Settings::ssh_host_keys},
+    Field{"root_uuid"sv, &Settings::root_uuid},
+    Field{"kernel_parameters"sv, &Settings::kernel_parameters},
+    Field{"fstab"sv, &Settings::fstab},
+};
+
+constexpr std::array kDesktops{"kde"sv, "xfce"sv, "gnome"sv, "cinnamon"sv, "mate"sv, "lxqt"sv, "lxde"sv, "budgie"sv,
+    "ukui"sv, "cosmic"sv, "hyprland"sv, "niri"sv, "mangowm"sv, "sway"sv, "wayfire"sv, "i3wm"sv, "qtile"sv, "bspwm"sv,
+    "openbox"sv, "none"sv};
+constexpr std::array kBootLoaders{"grub"sv, "systemd-boot"sv, "refind"sv, "limine"sv};
+constexpr std::array kFileSystems{"btrfs"sv, "xfs"sv, "ext4"sv, "f2fs"sv, "zfs"sv};
+constexpr std::array kShells{"/bin/bash"sv, "/bin/zsh"sv, "/usr/bin/zsh"sv, "/usr/bin/fish"sv};
+constexpr std::array kBootEntries{"last"sv, "first"sv, "none"sv};
+
+// "`a`, `b` or `c`"
+template <std::size_t N>
+auto listed(const std::array<std::string_view, N>& values) -> std::string {
+    std::string text{};
+    for (std::size_t i = 0; i < N; ++i) {
+        if (i != 0) {
+            text += (i + 1 == N) ? " or " : ", ";
+        }
+        text += fmt::format("`{}`", values[i]);
+    }
+    return text;
+}
+
+template <std::size_t N>
+auto one_of(const std::array<std::string_view, N>& values, std::string_view value) -> bool {
+    return std::ranges::find(values, value) != values.end();
+}
+
+constexpr auto lower(char ch) -> bool { return ch >= 'a' && ch <= 'z'; }
+constexpr auto upper(char ch) -> bool { return ch >= 'A' && ch <= 'Z'; }
+constexpr auto digit(char ch) -> bool { return ch >= '0' && ch <= '9'; }
+constexpr auto word(char ch) -> bool { return lower(ch) || upper(ch) || digit(ch) || ch == '_' || ch == '-'; }
+
+// what a value of the wrong kind should have been
+struct Expected {
+    auto operator()(std::string Settings::*) const -> std::string_view { return "a string in quotes"sv; }
+    auto operator()(bool Settings::*) const -> std::string_view { return "`true` or `false`"sv; }
+    auto operator()(std::vector<std::string> Settings::*) const -> std::string_view {
+        return "a list of strings, such as `[\"a\", \"b\"]`"sv;
+    }
+};
+
+auto assign(Settings& settings, const Field& field, const toml::node& node) -> bool {
+    return std::visit([&](auto member) -> bool {
+        using Kind = std::remove_cvref_t<decltype(settings.*member)>;
+        if constexpr (std::is_same_v<Kind, std::string>) {
+            const auto value = node.value<std::string>();
+            if (!node.is_string() || !value) {
+                return false;
+            }
+            settings.*member = *value;
+        } else if constexpr (std::is_same_v<Kind, bool>) {
+            const auto value = node.value<bool>();
+            if (!node.is_boolean() || !value) {
+                return false;
+            }
+            settings.*member = *value;
+        } else {
+            const auto* list = node.as_array();
+            if (list == nullptr) {
+                return false;
+            }
+            std::vector<std::string> values{};
+            for (const auto& element : *list) {
+                const auto value = element.value<std::string>();
+                if (!element.is_string() || !value) {
+                    return false;
+                }
+                values.push_back(*value);
+            }
+            settings.*member = std::move(values);
+        }
+        return true;
+    },
+        field.member);
+}
+
+}  // namespace
+
+auto load_settings(const std::string& file) noexcept -> std::expected<Settings, std::string> {
+    std::error_code failed{};
+    if (!fs::is_regular_file(file, failed)) {
+        return std::unexpected(fmt::format("no such file: `{}`", file));
+    }
+    const auto parsed = toml::parse_file(file);
+    if (!parsed) {
+        const auto& problem = parsed.error();
+        return std::unexpected(fmt::format("`{}`, line {}: {}", file, problem.source().begin.line, problem.description()));
+    }
+
+    Settings settings{};
+    for (const auto& [key, node] : parsed.table()) {
+        const auto name  = key.str();
+        const auto field = std::ranges::find(kFields, name, &Field::name);
+        if (field == kFields.end()) {
+            return std::unexpected(fmt::format("`{}`, line {}: no setting is named `{}`", file, key.source().begin.line, name));
+        }
+        if (!assign(settings, *field, node)) {
+            return std::unexpected(fmt::format("`{}`, line {}: `{}` takes {}", file, node.source().begin.line, name,
+                std::visit(Expected{}, field->member)));
+        }
+    }
+    settings.directory = fs::absolute(file, failed).parent_path().string();
+    return settings;
+}
+
+auto is_uuid(std::string_view value) noexcept -> bool {
+    // 8-4-4-4-12 lower-case hexadecimal digits
+    if (value.size() != 36) {
+        return false;
+    }
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const char ch = value[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (ch != '-') {
+                return false;
+            }
+        } else if (!digit(ch) && !(ch >= 'a' && ch <= 'f')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+auto check_setting(std::string_view name, std::string_view value) noexcept -> std::string {
+    if (name == "root"sv || name == "esp"sv) {
+        const bool by_partuuid = value.starts_with("PARTUUID="sv) && value.size() > "PARTUUID="sv.size();
+        const bool by_device   = value.starts_with("/dev/"sv) && value.size() > "/dev/"sv.size();
+        if (!by_partuuid && !by_device) {
+            return fmt::format("`{}`: `PARTUUID=<...>` or a device such as `/dev/nvme0n1p5`, not `{}`", name, value);
+        }
+    } else if (name == "user_name"sv) {
+        const bool known_form = !value.empty() && (lower(value.front()) || value.front() == '_')
+            && std::ranges::all_of(value, [](char ch) { return lower(ch) || digit(ch) || ch == '_' || ch == '-'; });
+        if (!known_form || value == "root"sv) {
+            return fmt::format("`user_name`: not a user name: `{}`", value);
+        }
+    } else if (name == "host_name"sv) {
+        const bool known_form = !value.empty() && value.front() != '-'
+            && std::ranges::all_of(value, [](char ch) { return lower(ch) || upper(ch) || digit(ch) || ch == '-'; });
+        if (!known_form) {
+            return fmt::format("`host_name`: only letters, digits and `-`: `{}`", value);
+        }
+    }
+    return {};
+}
+
+auto missing_settings(const Settings& settings) noexcept -> std::vector<std::string_view> {
+    std::vector<std::string_view> missing{};
+    if (settings.root.empty()) {
+        missing.emplace_back("root"sv);
+    }
+    if (settings.esp.empty()) {
+        missing.emplace_back("esp"sv);
+    }
+    if (settings.host_name.empty()) {
+        missing.emplace_back("host_name"sv);
+    }
+    if (settings.user_name.empty()) {
+        missing.emplace_back("user_name"sv);
+    }
+    return missing;
+}
+
+auto shortest_passphrase(const Settings& settings) noexcept -> std::size_t {
+    // ZFS takes no shorter one
+    return settings.root_file_system == "zfs"sv ? 8 : 1;
+}
+
+auto check_settings(const Settings& settings) noexcept -> std::expected<void, std::string> {
+    const auto wrong = [](std::string text) { return std::unexpected(std::move(text)); };
+
+    for (const auto name : missing_settings(settings)) {
+        return wrong(fmt::format("`{}` has no value", name));
+    }
+    const std::array<std::pair<std::string_view, std::string_view>, 4> asked{{
+        {"root"sv, settings.root},
+        {"esp"sv, settings.esp},
+        {"host_name"sv, settings.host_name},
+        {"user_name"sv, settings.user_name},
+    }};
+    for (const auto& [name, value] : asked) {
+        if (auto problem = check_setting(name, value); !problem.empty()) {
+            return wrong(std::move(problem));
+        }
+    }
+    if (settings.kernels.empty() || std::ranges::any_of(settings.kernels, [](const std::string& kernel) { return kernel.empty(); })) {
+        return wrong("`kernels`: at least one kernel, such as `[\"linux-cachyos\"]`");
+    }
+    if (!one_of(kShells, settings.user_shell)) {
+        return wrong(fmt::format("`user_shell`: {}", listed(std::array{"/bin/bash"sv, "/usr/bin/zsh"sv, "/usr/bin/fish"sv})));
+    }
+    if (!one_of(kBootEntries, settings.boot_entry)) {
+        return wrong(fmt::format("`boot_entry`: {}", listed(kBootEntries)));
+    }
+    if (settings.full_name.find_first_of(":,="sv) != std::string::npos) {
+        return wrong("`full_name`: without `:`, `,` and `=`");
+    }
+    if (settings.keymap.empty() || !std::ranges::all_of(settings.keymap, word)) {
+        return wrong(fmt::format("`keymap`: a layout such as `us` or `de`, not `{}`", settings.keymap));
+    }
+    if (!std::ranges::all_of(settings.keymap_variant, word)) {
+        return wrong("`keymap_variant`: a variant such as `dvorak` or `nodeadkeys`");
+    }
+    if (!one_of(kDesktops, settings.desktop)) {
+        return wrong(fmt::format("`desktop`: one of {}", listed(kDesktops)));
+    }
+    if (settings.autologin && settings.desktop == "none"sv) {
+        return wrong("`autologin`: there is no login screen to pass with `desktop = \"none\"`");
+    }
+    if (settings.autologin && settings.desktop == "cosmic"sv) {
+        return wrong("`autologin`: the login screen that comes with `desktop = \"cosmic\"` cannot log in by itself");
+    }
+    if (!one_of(kBootLoaders, settings.boot_loader)) {
+        return wrong(fmt::format("`boot_loader`: {}", listed(kBootLoaders)));
+    }
+    if (!one_of(kFileSystems, settings.root_file_system)) {
+        return wrong(fmt::format("`root_file_system`: {}", listed(kFileSystems)));
+    }
+    if (settings.encryption_passphrase.contains('\n')) {
+        return wrong("`encryption_passphrase`: one line");
+    }
+    const bool zfs = settings.root_file_system == "zfs"sv;
+    if (zfs && settings.boot_loader == "grub"sv && settings.encrypt_root) {
+        return wrong("`encrypt_root`: GRUB cannot start from an encrypted ZFS pool, take another `boot_loader` or "
+                     "`root_file_system`");
+    }
+    if (zfs && !settings.root_uuid.empty()) {
+        return wrong("`root_uuid`: a ZFS pool has no such UUID");
+    }
+    if (!settings.encryption_passphrase.empty() && settings.encryption_passphrase.size() < shortest_passphrase(settings)) {
+        return wrong(fmt::format("`encryption_passphrase`: at least {} characters with `root_file_system = \"zfs\"`",
+            shortest_passphrase(settings)));
+    }
+    std::error_code failed{};
+    if (fs::is_directory("/usr/share/zoneinfo", failed) && !fs::is_regular_file(fs::path{"/usr/share/zoneinfo"} / settings.timezone, failed)) {
+        return wrong(fmt::format("`timezone`: no such time zone: `{}`", settings.timezone));
+    }
+    if (!settings.root_uuid.empty() && !is_uuid(settings.root_uuid)) {
+        return wrong(fmt::format("`root_uuid`: not a UUID: `{}`", settings.root_uuid));
+    }
+    return {};
+}
+
+}  // namespace headless

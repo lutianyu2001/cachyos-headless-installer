@@ -3,14 +3,19 @@
 # one, a ZFS pool), and adds or removes the service that reports the started system's state to the serial port.
 # Called by `boot-test-disk`, in the container that has the tools for every file system:
 #   test-root add|remove <ROOT_PARTITION>
-# The settings of the install are read from `/test/test.conf`; with `/test/menu-entry`, the boot menu also gets the
+# The settings of the install are read from `/test/test.toml`; with `/test/menu-entry`, the boot menu also gets the
 # entry another system's boot menu has for this CachyOS.
 set -eu
 action=$1
 part=$2
-ROOT_FILE_SYSTEM=btrfs ENCRYPT_ROOT=no ENCRYPTION_PASSPHRASE=''
-# shellcheck disable=SC1091
-. /test/test.conf
+# a setting of the install, or what it is when the file leaves it out
+setting() {
+  value=$(sed -n "s/^$1 = \"\\{0,1\\}\\([^\"]*\\)\"\\{0,1\\}\$/\\1/p" "/test/test.toml")
+  printf '%s\n' "${value:-$2}"
+}
+ROOT_FILE_SYSTEM=$(setting root_file_system btrfs)
+ENCRYPT_ROOT=$(setting encrypt_root false)
+ENCRYPTION_PASSPHRASE=$(setting encryption_passphrase '')
 mnt=/mnt
 close() {
   ! mountpoint -q "$mnt" || umount -R "$mnt"
@@ -23,11 +28,11 @@ close() {
 trap close EXIT
 if [ "$ROOT_FILE_SYSTEM" = zfs ]; then
   zpool import -f -N -R "$mnt" -d "$part" zpcachyos
-  [ "$ENCRYPT_ROOT" = no ] || printf '%s\n' "$ENCRYPTION_PASSPHRASE" | zfs load-key zpcachyos
+  [ "$ENCRYPT_ROOT" = false ] || printf '%s\n' "$ENCRYPTION_PASSPHRASE" | zfs load-key zpcachyos
   zfs mount zpcachyos/ROOT/cos/root
 else
   dev=$part
-  if [ "$ENCRYPT_ROOT" = yes ]; then
+  if [ "$ENCRYPT_ROOT" = true ]; then
     printf '%s\n' "$ENCRYPTION_PASSPHRASE" | cryptsetup open "$part" testroot
     dev=/dev/mapper/testroot
   fi

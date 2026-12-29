@@ -1,0 +1,72 @@
+#pragma once
+
+// The settings of an install, read from a TOML file: what the graphical installer lets one choose, and the
+// partitions the install may touch.
+
+#include <cstddef>      // for size_t
+#include <expected>     // for expected
+#include <string>       // for string
+#include <string_view>  // for string_view
+#include <vector>       // for vector
+
+namespace headless {
+
+struct Settings {
+    // the partition that is formatted and installed onto, and the EFI system partition
+    std::string root{};
+    std::string esp{};
+
+    std::string host_name{};
+    std::string user_name{};
+    std::string full_name{};
+    std::string password_hash{};
+    std::string root_password_hash{};
+    bool autologin{false};
+    std::string user_shell{"/bin/bash"};
+    std::string locale{"en_US.UTF-8"};
+    std::string numbers_dates_locale{};
+    std::string keymap{"us"};
+    std::string keymap_variant{};
+    std::string timezone{"UTC"};
+    std::vector<std::string> kernels{"linux-cachyos"};
+    std::string desktop{"kde"};
+
+    std::string boot_loader{"grub"};
+    std::string root_file_system{"btrfs"};
+    bool encrypt_root{false};
+    std::string encryption_passphrase{};
+    std::string boot_entry{"last"};
+
+    std::vector<std::string> additional_package_groups{};
+    std::vector<std::string> additional_packages{};
+    std::vector<std::string> excluded_packages{};
+    std::string ssh_host_keys{};
+    std::string root_uuid{};
+    std::string kernel_parameters{};
+    std::string fstab{};
+
+    // The directory the settings file is in: files that `ssh_host_keys` names are looked up from there.
+    std::string directory{};
+};
+
+/// Reads the settings file. A key the program does not know, or a value of the wrong kind, is an error.
+[[nodiscard]] auto load_settings(const std::string& file) noexcept -> std::expected<Settings, std::string>;
+
+/// What is wrong with one setting's value, empty when nothing is. `name` is the key as the file spells it.
+/// Only the settings a person may be asked for have a check of their own.
+[[nodiscard]] auto check_setting(std::string_view name, std::string_view value) noexcept -> std::string;
+
+/// The required settings that have no value: asked for on a terminal, an error without one.
+[[nodiscard]] auto missing_settings(const Settings& settings) noexcept -> std::vector<std::string_view>;
+
+/// Checks the settings against each other and against what the program can install. Needs every required
+/// setting to have a value.
+[[nodiscard]] auto check_settings(const Settings& settings) noexcept -> std::expected<void, std::string>;
+
+/// The shortest passphrase the root file system's encryption takes.
+[[nodiscard]] auto shortest_passphrase(const Settings& settings) noexcept -> std::size_t;
+
+/// Whether `value` has the form of a UUID as file systems carry it.
+[[nodiscard]] auto is_uuid(std::string_view value) noexcept -> bool;
+
+}  // namespace headless
