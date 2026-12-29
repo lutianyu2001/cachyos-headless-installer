@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# A release that is tried as a pre-release before it becomes the release (.github/workflows/release.yml).
+#
+#   scripts/held_release hold <TAG>     before pushing <TAG>: its push will publish a pre-release
+#   scripts/held_release promote <TAG>  makes that pre-release the release
+#   scripts/held_release drop <TAG>     gives the trial up: deletes the pre-release, keeps the tag
+#   scripts/held_release rebuild <TAG> [<COMMIT>]  moves the held tag onto <COMMIT> (default `HEAD`) to build it again
+#
+# `hold` names the tag in the repository variable `HOLD_RELEASE`; `promote` and `drop` delete the variable
+# again, so nothing of the trial is left. Until it is promoted the held release is a pre-release, so a fix is
+# tried under the same tag: `rebuild` signs the tag again on the pushed <COMMIT>, force-pushes it (`REMOTE`, default
+# `origin`) and deletes the old pre-release, which the run that push starts publishes again. Run as the account that
+# owns the repository (`GH_TOKEN=$(gh auth token --user <LOGIN>)`). `REPO` names another repository than the project's.
+set -euo pipefail
+
+repo=${REPO:-lutianyu2001/cachyos-headless-installer}
+if [ $# -ne 2 ] && ! { [ $# -eq 3 ] && [ "$1" = rebuild ]; }; then
+  sed -n '5,10p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+fi
+action=$1 tag=$2
+if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9][0-9A-Za-z.-]*$' ||
+  printf '%s\n' "$tag" | grep -Eq -- '-(alpha|beta|rc|pre|preview|dev)\.?[0-9]*$'; then
+  echo "not a release's tag: $tag" >&2
+  exit 2
+fi
+
+held() {
+  # Through the API: `gh variable get` is missing before gh 2.46.
+  local value
+  # Without the variable the call fails, and prints the error's text.
+  if value=$(gh api "repos/$repo/actions/variables/HOLD_RELEASE" --jq .value 2>/dev/null); then
+    printf '%s\n' "$value"
+  fi
+}
+
+# Deletes the variable when it still names this tag, and says what is left otherwise.
+clear_hold() {
+  local now
+  now=$(held)
+  if [ "$now" = "$tag" ]; then
+    gh variable delete HOLD_RELEASE -R "$repo"
+  elif [ -n "$now" ]; then
+    echo "\`HOLD_RELEASE\` names $now, not $tag: left as it is" >&2
+  fi
+}
+
+case $action in
+  hold)
+    now=$(held)
+    if [ -n "$now" ] && [ "$now" != "$tag" ]; then
+      echo "\`HOLD_RELEASE\` already names $now: promote or drop it first" >&2
+      exit 1
+    fi
+    if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
+      echo "$tag is already published" >&2
+      exit 1
+    fi
+    gh variable set HOLD_RELEASE -R "$repo" --body "$tag"
+    echo "the push of $tag will publish a pre-release"
+    ;;
+  promote)
+    gh workflow run release.yml -R "$repo" -f promote="$tag"
+    clear_hold
+    ;;
+  rebuild)
+    if [ "$(held)" != "$tag" ]; then
+      echo "\`HOLD_RELEASE\` does not name $tag: only a held release is built again under its tag" >&2
+      exit 1
+    fi
+    if [ "$(gh release view "$tag" -R "$repo" --json isPrerelease --jq .isPrerelease 2>/dev/null)" = false ]; then
+      echo "$tag is already the release: its tag never moves" >&2
+      exit 1
+    fi
+    remote=${REMOTE:-origin}
+    git fetch -q "$remote"
+    sha=$(git rev-parse --verify "${3:-HEAD}^{commit}")
+    if [ -z "$(git branch -r --contains "$sha" --list "$remote/*")" ]; then
+      echo "$sha is on no branch of $remote: push it first" >&2
+      exit 1
+    fi
+    if [ "$(git config --bool commit.gpgsign)" = true ]; then sign=-s; else sign=-a; fi
+    git tag -f "$sign" -m "$tag" "$tag" "$sha"
+    git push --force "$remote" "refs/tags/$tag"
+    # After the push, so a failed push leaves the pre-release; before the run reaches the release job, which
+    # would otherwise only add the files the old pre-release lacks.
+    if gh release view "$tag" -R "$repo" > /dev/null 2>&1; then
+      gh release delete "$tag" -R "$repo" --yes
+    fi
+    echo "$tag now points at ${sha:0:10}; its run publishes the pre-release again"
+    ;;
+  drop)
+    if [ "$(gh release view "$tag" -R "$repo" --json isPrerelease --jq .isPrerelease 2>/dev/null)" = true ]; then
+      gh release delete "$tag" -R "$repo" --yes
+    fi
+    clear_hold
+    ;;
+  *)
+    echo "unknown action: \`$action\`" >&2
+    exit 2
+    ;;
+esac

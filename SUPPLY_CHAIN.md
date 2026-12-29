@@ -15,5 +15,8 @@ the exact version and the address of its source. [`cmake/Licenses.cmake`](cmake/
 together at each build: a library added to the build is added there too. The texts that Alpine's packages leave out
 are in [`cmake/license-texts/`](cmake/license-texts).
 
+[`release.yml`](.github/workflows/release.yml) builds and publishes a release from its tag, with the same list as a
+file beside the program.
+
 To build it with a changed library, change that library's version in `CMakeLists.txt`, or the image in
 `Containerfile`, and build again.

@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The release of the program: pushing a version tag builds it as Containerfile does, runs its tests, and creates
+# the GitHub release with the program, its checksum and the licences of everything built into it. By hand: the same
+# podman commands, then `gh release create` with the files.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Makes the pre-release of a release's tag the release. Started by `scripts/held_release promote <TAG>`, which also
+  # clears the mark that held it.
+  workflow_dispatch:
+    inputs:
+      promote:
+        description: The tag whose pre-release becomes the release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # Whether the tag is a pre-release: one that ends in `-alpha`, `-beta`, `-rc`, `-pre`, `-preview` or `-dev`, with
+  # or without a number after it. A pre-release is built as a release is and gets a GitHub pre-release with its
+  # files, to download and try. A release's tag gets one too when `scripts/held_release hold <TAG>` named it in the
+  # repository variable `HOLD_RELEASE` before it was pushed: `scripts/held_release promote <TAG>` then makes that
+  # pre-release the release, with the files that were tried.
+  kind:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      prerelease: ${{ steps.kind.outputs.prerelease }}
+    steps:
+      - id: kind
+        env:
+          TAG: ${{ github.ref_name }}
+          HOLD_RELEASE: ${{ vars.HOLD_RELEASE }}
+        run: |
+          if [ "$HOLD_RELEASE" = "$TAG" ] ||
+            printf '%s\n' "$TAG" | grep -Eq -- '-(alpha|beta|rc|pre|preview|dev)\.?[0-9]*$'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Tests and builds the program from the tag, with neither a secret nor a token that can write: building runs the
+  # project's code and its dependencies'.
+  build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test
+        run: podman build --target test .
+
+      - name: Build
+        run: podman build --output build-output .
+
+      # The version comes from the tag itself: a program that prints another one was not built from it.
+      - name: Check the version and name the files
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          printed=$(build-output/cachyos-headless-installer --version)
+          if [ "$printed" != "cachyos-headless-installer ${TAG#v}" ]; then
+            echo "::error::built from $TAG, the program prints: $printed"
+            exit 1
+          fi
+          name=cachyos-headless-installer-${TAG#v}
+          mkdir dist
+          mv build-output/cachyos-headless-installer "dist/$name-linux-x86_64"
+          "dist/$name-linux-x86_64" --licenses > "dist/$name-licenses.txt"
+          (cd dist && sha256sum "$name-linux-x86_64" > "$name-linux-x86_64.sha256")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  # Creates the release from the files `build` made, and runs none of the project's code.
+  github-release:
+    needs: [kind, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist/
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.kind.outputs.prerelease }}
+        run: gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes --prerelease="$PRERELEASE"
+
+  # Makes the pre-release that the push of a release's tag published the release, with the files
+  # it has: the files that were tried are the ones released.
+  promote:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Make the pre-release the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.promote }}
+        run: |
+          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9][0-9A-Za-z.-]*$'; then
+            echo "::error::not a version tag: $TAG"
+            exit 1
+          fi
+          if printf '%s\n' "$TAG" | grep -Eq -- '-(alpha|beta|rc|pre|preview|dev)\.?[0-9]*$'; then
+            echo "::error::$TAG is a pre-release's tag: only the pre-release of a release's tag is promoted"
+            exit 1
+          fi
+          state=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isPrerelease,isDraft --jq '"\(.isPrerelease) \(.isDraft)"')
+          if [ "$state" != "true false" ]; then
+            echo "::error::$TAG has no published pre-release to promote"
+            exit 1
+          fi
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --prerelease=false --latest
