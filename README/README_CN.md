@@ -58,7 +58,18 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 
 ## 安装
 
-使用 `podman` 构建程序：
+### 从 Release 安装（推荐）
+
+从 [Releases 页面](https://github.com/lutianyu2001/cachyos-headless-installer/releases)下载 `cachyos-headless-installer-<VERSION>-linux-x86_64`，然后运行：
+
+```sh
+mv cachyos-headless-installer-<VERSION>-linux-x86_64 cachyos-headless-installer
+chmod +x cachyos-headless-installer
+```
+
+### 从源码构建
+
+使用 `podman`：
 
 ```sh
 git clone https://github.com/lutianyu2001/cachyos-headless-installer.git

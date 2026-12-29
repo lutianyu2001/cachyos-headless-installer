@@ -60,7 +60,19 @@ into `/var/tmp`, on a live system into memory. It takes 1.3 GB there and is remo
 
 ## Installation
 
-Build the program with `podman`:
+### From a Release (Recommended)
+
+Download `cachyos-headless-installer-<VERSION>-linux-x86_64` from the
+[releases](https://github.com/lutianyu2001/cachyos-headless-installer/releases), then:
+
+```sh
+mv cachyos-headless-installer-<VERSION>-linux-x86_64 cachyos-headless-installer
+chmod +x cachyos-headless-installer
+```
+
+### Building from Source
+
+With `podman`:
 
 ```sh
 git clone https://github.com/lutianyu2001/cachyos-headless-installer.git
