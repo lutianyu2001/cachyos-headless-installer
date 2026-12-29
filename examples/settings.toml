@@ -5,6 +5,11 @@
 # `cachyos-headless-installer`. A setting that is left out has the value shown here; `root`, `esp`, `host_name`
 # and `user_name` have none, and are asked for as the install starts when the file leaves them out.
 
+# Other settings files this one builds on, each named from where this file is: one, or a list such as
+# `["laptop.toml", "common.toml"]`. A setting this file leaves out has the value those files give it; where
+# several of them set it, the one listed first counts.
+# extends = "<FILE>"
+
 # The partition that is formatted and installed onto, and the EFI system partition, which only gets CachyOS's boot
 # loader. Each as `PARTUUID=<...>`, which `lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID` lists, or as a device such as
 # `/dev/nvme0n1p5`. Both have to be on one disk.

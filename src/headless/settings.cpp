@@ -6,6 +6,9 @@
 #include <algorithm>   // for all_of, find, none_of
 #include <array>       // for array
 #include <filesystem>  // for path, exists, absolute
+#include <map>         // for map
+#include <optional>    // for optional
+#include <ranges>      // for views::reverse
 #include <type_traits> // for is_same_v, remove_cvref_t
 #include <utility>     // for pair, move
 #include <variant>     // for variant, visit
@@ -139,6 +142,154 @@ auto assign(Settings& settings, const Field& field, const toml::node& node) -> b
         field.member);
 }
 
+// One settings file as it was read, and the files it extends, in the order it lists them.
+struct Source {
+    toml::table table{};
+    std::vector<std::string> extended{};
+};
+
+// by the file's canonical path, so that a file reached twice is read once
+using Sources = std::map<std::string, Source>;
+
+constexpr auto kExtends = "extends"sv;
+
+// The files that `extends` names in `file`, each from where `file` is.
+auto extended_by(const std::string& file, const toml::table& table) -> std::expected<std::vector<std::string>, std::string> {
+    const auto* node = table.get(kExtends);
+    if (node == nullptr) {
+        return {};
+    }
+    const auto wrong = [&] {
+        return std::unexpected(fmt::format("`{}`, line {}: `extends` takes a file in quotes, or a list of them such as `[\"a.toml\", \"b.toml\"]`",
+            file, node->source().begin.line));
+    };
+    std::vector<std::string> named{};
+    if (const auto* list = node->as_array(); list != nullptr) {
+        for (const auto& element : *list) {
+            const auto value = element.value<std::string>();
+            if (!element.is_string() || !value) {
+                return wrong();
+            }
+            named.push_back(*value);
+        }
+    } else if (const auto value = node->value<std::string>(); node->is_string() && value) {
+        named.push_back(*value);
+    } else {
+        return wrong();
+    }
+
+    std::vector<std::string> files{};
+    for (const auto& name : named) {
+        std::error_code failed{};
+        const auto path = fs::path{name}.is_absolute() ? fs::path{name} : fs::path{file}.parent_path() / name;
+        if (name.empty() || !fs::is_regular_file(path, failed)) {
+            return std::unexpected(fmt::format("`{}`, line {}: `extends` names a file that is not there: `{}`", file,
+                node->source().begin.line, path.lexically_normal().string()));
+        }
+        files.push_back(fs::canonical(path, failed).string());
+    }
+    return files;
+}
+
+// Reads `file` and every file it extends, directly or through another. `open` holds the files whose `extends`
+// led here.
+auto read_sources(const std::string& file, Sources& sources, std::vector<std::string>& open) -> std::optional<std::string> {
+    if (sources.contains(file)) {
+        return std::nullopt;
+    }
+    auto parsed = toml::parse_file(file);
+    if (!parsed) {
+        const auto& problem = parsed.error();
+        return fmt::format("`{}`, line {}: {}", file, problem.source().begin.line, problem.description());
+    }
+    Source source{.table = std::move(parsed).table()};
+    auto extended = extended_by(file, source.table);
+    if (!extended) {
+        return std::move(extended.error());
+    }
+    source.extended = std::move(*extended);
+
+    open.push_back(file);
+    for (const auto& parent : source.extended) {
+        if (std::ranges::find(open, parent) != open.end()) {
+            return fmt::format("`{}`: `extends` names `{}`, which in turn extends this file", file, parent);
+        }
+        if (auto problem = read_sources(parent, sources, open); problem) {
+            return problem;
+        }
+    }
+    open.pop_back();
+    sources.emplace(file, std::move(source));
+    return std::nullopt;
+}
+
+// `file` and all it extends, each once, a file before those it extends and those in the order `extends` lists
+// them: the order in which Python puts a class and its bases (C3). A file's values come before those of every
+// file after it.
+auto precedence(const std::string& file, const Sources& sources) -> std::expected<std::vector<std::string>, std::string> {
+    const auto& extended = sources.at(file).extended;
+    std::vector<std::vector<std::string>> rows{};
+    for (const auto& parent : extended) {
+        auto row = precedence(parent, sources);
+        if (!row) {
+            return row;
+        }
+        rows.push_back(std::move(*row));
+    }
+    rows.push_back(extended);
+
+    std::vector<std::string> order{file};
+    for (;;) {
+        std::erase_if(rows, [](const auto& row) { return row.empty(); });
+        if (rows.empty()) {
+            return order;
+        }
+        // the first file that no row puts behind another
+        const auto later = [&](const std::string& candidate) {
+            return std::ranges::any_of(rows, [&](const auto& row) { return std::find(row.begin() + 1, row.end(), candidate) != row.end(); });
+        };
+        const auto next = std::ranges::find_if(rows, [&](const auto& row) { return !later(row.front()); });
+        if (next == rows.end()) {
+            std::string firsts{};
+            for (const auto& row : rows) {
+                if (!firsts.contains(row.front())) {
+                    firsts += fmt::format("{}`{}`", firsts.empty() ? "" : ", ", row.front());
+                }
+            }
+            return std::unexpected(fmt::format("`{}`: the files it extends cannot be put in one order, since each of {} "
+                                               "has to come before another of them",
+                file, firsts));
+        }
+        const auto chosen = next->front();
+        order.push_back(chosen);
+        for (auto& row : rows) {
+            std::erase(row, chosen);
+        }
+    }
+}
+
+// Puts the values of one file into `settings`, over what is there.
+auto apply(Settings& settings, const std::string& file, const toml::table& table) -> std::optional<std::string> {
+    for (const auto& [key, node] : table) {
+        const auto name = key.str();
+        if (name == kExtends) {
+            continue;
+        }
+        const auto field = std::ranges::find(kFields, name, &Field::name);
+        if (field == kFields.end()) {
+            return fmt::format("`{}`, line {}: no setting is named `{}`", file, key.source().begin.line, name);
+        }
+        if (!assign(settings, *field, node)) {
+            return fmt::format("`{}`, line {}: `{}` takes {}", file, node.source().begin.line, name,
+                std::visit(Expected{}, field->member));
+        }
+        if (name == "ssh_host_keys"sv) {
+            settings.ssh_host_keys_directory = fs::path{file}.parent_path().string();
+        }
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 auto load_settings(const std::string& file) noexcept -> std::expected<Settings, std::string> {
@@ -146,25 +297,26 @@ auto load_settings(const std::string& file) noexcept -> std::expected<Settings, 
     if (!fs::is_regular_file(file, failed)) {
         return std::unexpected(fmt::format("no such file: `{}`", file));
     }
-    const auto parsed = toml::parse_file(file);
-    if (!parsed) {
-        const auto& problem = parsed.error();
-        return std::unexpected(fmt::format("`{}`, line {}: {}", file, problem.source().begin.line, problem.description()));
+    const auto given = fs::canonical(file, failed).string();
+
+    Sources sources{};
+    std::vector<std::string> open{};
+    if (auto problem = read_sources(given, sources, open); problem) {
+        return std::unexpected(std::move(*problem));
+    }
+    auto order = precedence(given, sources);
+    if (!order) {
+        return std::unexpected(std::move(order.error()));
     }
 
+    // the last in precedence first, so that each file's values replace those of the files it extends
     Settings settings{};
-    for (const auto& [key, node] : parsed.table()) {
-        const auto name  = key.str();
-        const auto field = std::ranges::find(kFields, name, &Field::name);
-        if (field == kFields.end()) {
-            return std::unexpected(fmt::format("`{}`, line {}: no setting is named `{}`", file, key.source().begin.line, name));
-        }
-        if (!assign(settings, *field, node)) {
-            return std::unexpected(fmt::format("`{}`, line {}: `{}` takes {}", file, node.source().begin.line, name,
-                std::visit(Expected{}, field->member)));
+    for (const auto& source : *order | std::views::reverse) {
+        if (auto problem = apply(settings, source, sources.at(source).table); problem) {
+            return std::unexpected(std::move(*problem));
         }
     }
-    settings.directory = fs::absolute(file, failed).parent_path().string();
+    settings.files = std::move(*order);
     return settings;
 }
 

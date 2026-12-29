@@ -97,7 +97,7 @@ auto system_in(const std::string& mounted) noexcept -> std::string {
 }
 
 // The SSH host keys: the keys themselves, and on the other lines files that hold keys, named from where the
-// settings file is.
+// settings file that sets them is.
 auto ssh_keys_of(const Settings& settings) noexcept -> std::expected<std::string, std::string> {
     std::string keys{};
     bool in_key{false};
@@ -117,7 +117,7 @@ auto ssh_keys_of(const Settings& settings) noexcept -> std::expected<std::string
         if (named.empty()) {
             continue;
         }
-        const auto file = named.starts_with('/') ? std::string{named} : fmt::format("{}/{}", settings.directory, named);
+        const auto file = named.starts_with('/') ? std::string{named} : fmt::format("{}/{}", settings.ssh_host_keys_directory, named);
         std::error_code failed{};
         if (!fs::is_regular_file(file, failed)) {
             return std::unexpected(fmt::format("`ssh_host_keys`: no such file: `{}`", file));

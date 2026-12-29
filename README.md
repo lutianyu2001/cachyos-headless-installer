@@ -44,6 +44,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - Leaves the partition table, the other partitions and the other systems' boot files as they are, and checks it
 - One static program for any x86_64 Linux system, installed or live
 - Asks everything before it starts, or nothing with `--yes`
+- Settings files that extend one another
 - GRUB, systemd-boot, rEFInd or Limine
 - btrfs, XFS, ext4, F2FS or ZFS, encrypted or not
 - Any desktop of CachyOS's installer, or none
@@ -126,6 +127,16 @@ Linux, whose home directory, swap file and SSH host keys it uses too.
 
 Further settings add or leave out packages, keep the SSH host keys, add kernel parameters and add lines to
 `/etc/fstab`, for a home directory that is kept.
+
+A settings file can take its values from others:
+
+```toml
+extends = ["laptop.toml", "common.toml"]
+host_name = "cachy"
+```
+
+Its own values replace theirs, and those of `laptop.toml` replace those of `common.toml`. Each file is named from
+where the file that extends it is.
 
 ## Testing
 

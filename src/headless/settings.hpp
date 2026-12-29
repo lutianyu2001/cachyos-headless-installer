@@ -48,11 +48,16 @@ struct Settings {
     std::string kernel_parameters{};
     std::string fstab{};
 
-    // The directory the settings file is in: files that `ssh_host_keys` names are looked up from there.
-    std::string directory{};
+    // The directory of the file that sets `ssh_host_keys`: files it names are looked up from there.
+    std::string ssh_host_keys_directory{};
+    // The files the settings were read from: the one given, then those it extends, a file's values coming before
+    // those of every file after it.
+    std::vector<std::string> files{};
 };
 
-/// Reads the settings file. A key the program does not know, or a value of the wrong kind, is an error.
+/// Reads the settings file and the files its `extends` names, each from where the file that names it is. A file's
+/// values replace those of the files it extends; of several files that one file extends, an earlier one's replace
+/// a later one's. A key the program does not know, or a value of the wrong kind, is an error.
 [[nodiscard]] auto load_settings(const std::string& file) noexcept -> std::expected<Settings, std::string>;
 
 /// What is wrong with one setting's value, empty when nothing is. `name` is the key as the file spells it.

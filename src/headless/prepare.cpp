@@ -6,6 +6,7 @@
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
 
+#include <ranges>   // for views::drop
 #include <utility>  // for move
 
 #include <fmt/format.h>
@@ -96,6 +97,13 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
     }
 
     msg("Checking the settings and the partitions");
+    if (settings.files.size() > 1) {
+        std::string extended{};
+        for (const auto& file : settings.files | std::views::drop(1)) {
+            extended += fmt::format("{}`{}`", extended.empty() ? "" : ", then ", file);
+        }
+        msg2(fmt::format("settings: `{}`, and what it leaves out from {}", settings.files.front(), extended));
+    }
     if (auto checked = check_settings(settings); !checked) {
         return std::unexpected(std::move(checked.error()));
     }

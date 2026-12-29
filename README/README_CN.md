@@ -43,6 +43,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - 保持分区表、其他分区和其他系统的启动文件不变，并会对此进行检查
 - 单个静态程序，适用于任何 x86_64 Linux 系统，无论已安装还是 Live
 - 开始安装前会询问所有事项，使用 `--yes` 时则不询问任何事项
+- 设置文件之间可以相互扩展
 - 支持 GRUB、systemd-boot、rEFInd 或 Limine
 - 支持 btrfs、XFS、ext4、F2FS 或 ZFS，加密与否均可
 - 支持 CachyOS 安装程序提供的任意桌面环境，也可不安装桌面环境
@@ -119,6 +120,15 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
 | `boot_entry` | `last`（计算机仍会启动它当前启动的系统）、`first`、`none` |
 
 此外，还有一些设置可以添加或略去软件包、保留 SSH 主机密钥、添加内核参数，并为要保留的 home 目录向 `/etc/fstab` 添加条目。
+
+设置文件可以从其他文件取值：
+
+```toml
+extends = ["laptop.toml", "common.toml"]
+host_name = "cachy"
+```
+
+该设置文件自身的值会覆盖其引用的其他文件中的值；在 `laptop.toml` 和 `common.toml` 中，前者的值会覆盖后者的值。每个文件的路径都相对于引用它的文件所在的位置解析。
 
 ## 测试
 

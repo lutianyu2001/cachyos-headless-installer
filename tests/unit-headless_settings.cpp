@@ -7,8 +7,10 @@
 #include "headless/files.hpp"
 #include "headless/settings.hpp"
 
+#include <stdlib.h>  // for mkdtemp
 #include <unistd.h>  // for close, mkstemp, unlink
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -31,6 +33,29 @@ class File final {
     auto operator=(const File&) -> File& = delete;
 
     [[nodiscard]] auto path() const -> const std::string& { return m_path; }
+
+ private:
+    std::string m_path{"/tmp/unit-headless-settings.XXXXXX"};
+};
+
+// a directory of settings files, removed with them when it goes
+class Directory final {
+ public:
+    Directory() { REQUIRE(::mkdtemp(m_path.data()) != nullptr); }
+    ~Directory() {
+        std::error_code failed{};
+        std::filesystem::remove_all(m_path, failed);
+    }
+    Directory(const Directory&)                    = delete;
+    auto operator=(const Directory&) -> Directory& = delete;
+
+    /// Writes the file `name` there, making the directories on the way to it, and gives its path.
+    auto file(std::string_view name, std::string_view content) const -> std::string {
+        const auto path = std::filesystem::path{m_path} / name;
+        std::filesystem::create_directories(path.parent_path());
+        REQUIRE(headless::write_file(path.string(), content));
+        return path.string();
+    }
 
  private:
     std::string m_path{"/tmp/unit-headless-settings.XXXXXX"};
@@ -67,7 +92,6 @@ TEST_CASE("a settings file is read")
         CHECK(settings->root_file_system == "btrfs");
         CHECK(settings->kernels == std::vector{"linux-cachyos"s});
         CHECK_FALSE(settings->encrypt_root);
-        CHECK(settings->directory == "/tmp");
         CHECK(headless::check_settings(*settings).has_value());
     }
     SECTION("every kind of value")
@@ -109,6 +133,95 @@ keys/host-keys
         const File file{"root = \n"};
         CHECK_FALSE(headless::load_settings(file.path()).has_value());
         CHECK_FALSE(headless::load_settings("/nonexistent/settings.toml").has_value());
+    }
+}
+
+TEST_CASE("a settings file extends others")
+{
+    const Directory directory{};
+
+    SECTION("its own values replace those of the file it extends")
+    {
+        directory.file("common.toml", "desktop = \"gnome\"\nkeymap = \"de\"\nkernels = [\"linux-cachyos\", \"linux-cachyos-lts\"]\n");
+        const auto given = directory.file("pc.toml", "extends = \"common.toml\"\nkeymap = \"fr\"\nkernels = [\"linux-cachyos-bore\"]\n");
+        const auto settings = headless::load_settings(given);
+        REQUIRE(settings.has_value());
+        CHECK(settings->desktop == "gnome");
+        CHECK(settings->keymap == "fr");
+        // a list is replaced whole
+        CHECK(settings->kernels == std::vector{"linux-cachyos-bore"s});
+        // what neither sets keeps its default
+        CHECK(settings->boot_loader == "grub");
+        REQUIRE(settings->files.size() == 2);
+        CHECK(settings->files.front() == given);
+        CHECK(settings->files.back().ends_with("/common.toml"));
+    }
+    SECTION("a file is named from where the file that extends it is")
+    {
+        directory.file("shared/common.toml", "extends = \"../locale/german.toml\"\ndesktop = \"xfce\"\n");
+        directory.file("locale/german.toml", "keymap = \"de\"\nlocale = \"de_DE.UTF-8\"\n");
+        const auto settings = headless::load_settings(directory.file("devices/pc.toml", "extends = \"../shared/common.toml\"\n"));
+        REQUIRE(settings.has_value());
+        CHECK(settings->desktop == "xfce");
+        CHECK(settings->locale == "de_DE.UTF-8");
+        CHECK(settings->files.size() == 3);
+    }
+    SECTION("of several files, one listed earlier comes before one listed later")
+    {
+        directory.file("laptop.toml", "extends = \"common.toml\"\nhost_name = \"laptop\"\ndesktop = \"kde\"\n");
+        directory.file("server.toml", "extends = \"common.toml\"\nhost_name = \"server\"\ndesktop = \"none\"\nuser_shell = \"/usr/bin/zsh\"\n");
+        // what both extend comes after both, though `laptop.toml` names it first
+        directory.file("common.toml", "host_name = \"common\"\nuser_shell = \"/usr/bin/fish\"\ntimezone = \"Europe/Berlin\"\n");
+        const auto settings = headless::load_settings(directory.file("both.toml", "extends = [\"laptop.toml\", \"server.toml\"]\n"));
+        REQUIRE(settings.has_value());
+        CHECK(settings->host_name == "laptop");
+        CHECK(settings->desktop == "kde");
+        CHECK(settings->user_shell == "/usr/bin/zsh");
+        CHECK(settings->timezone == "Europe/Berlin");
+        REQUIRE(settings->files.size() == 4);
+        CHECK(settings->files[1].ends_with("/laptop.toml"));
+        CHECK(settings->files[2].ends_with("/server.toml"));
+        CHECK(settings->files[3].ends_with("/common.toml"));
+    }
+    SECTION("files that `ssh_host_keys` names are looked up from the file that sets it")
+    {
+        directory.file("shared/common.toml", "ssh_host_keys = \"keys\"\n");
+        const auto extending = headless::load_settings(directory.file("pc.toml", "extends = \"shared/common.toml\"\n"));
+        REQUIRE(extending.has_value());
+        CHECK(extending->ssh_host_keys_directory.ends_with("/shared"));
+        const auto replacing = headless::load_settings(directory.file("other/pc.toml", "extends = \"../shared/common.toml\"\nssh_host_keys = \"mine\"\n"));
+        REQUIRE(replacing.has_value());
+        CHECK(replacing->ssh_host_keys_directory.ends_with("/other"));
+    }
+    SECTION("a file that extends nothing is the only one read")
+    {
+        const auto given    = directory.file("alone.toml", kSmallest);
+        const auto settings = headless::load_settings(given);
+        REQUIRE(settings.has_value());
+        CHECK(settings->files == std::vector{given});
+    }
+    SECTION("what is refused")
+    {
+        const auto refused = [&](std::string_view content) {
+            const auto settings = headless::load_settings(directory.file("given.toml", content));
+            REQUIRE_FALSE(settings.has_value());
+            return settings.error();
+        };
+        CHECK(refused("extends = \"missing.toml\"\n").contains("is not there"));
+        CHECK(refused("extends = \"\"\n").contains("is not there"));
+        CHECK(refused("extends = 3\n").contains("`extends` takes"));
+        CHECK(refused("extends = [\"given.toml\", 3]\n").contains("`extends` takes"));
+        // a file that extends itself, at once or through another
+        CHECK(refused("extends = \"given.toml\"\n").contains("in turn extends this file"));
+        directory.file("back.toml", "extends = \"given.toml\"\n");
+        CHECK(refused("extends = \"back.toml\"\n").contains("in turn extends this file"));
+        // a mistake in an extended file is reported with that file's name
+        directory.file("wrong.toml", "dekstop = \"kde\"\n");
+        CHECK(refused("extends = \"wrong.toml\"\n").contains("wrong.toml`, line 1: no setting is named `dekstop`"));
+        // `first.toml` before `second.toml` as listed, and after it since `second.toml` extends it
+        directory.file("first.toml", "desktop = \"kde\"\n");
+        directory.file("second.toml", "extends = \"first.toml\"\n");
+        CHECK(refused("extends = [\"first.toml\", \"second.toml\"]\n").contains("cannot be put in one order"));
     }
 }
 

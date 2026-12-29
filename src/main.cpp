@@ -47,7 +47,8 @@ Usage:
   --version           print the version
   --help              print this
 
-<SETTINGS> is a TOML file. Runs as root, on a computer started in UEFI mode, with a connection to the internet.
+<SETTINGS> is a TOML file, which may take its values from other files with `extends`. Runs as root, on a computer
+started in UEFI mode, with a connection to the internet.
 )";
 
 constexpr auto kLog = "/var/log/cachyos-headless-installer.log"sv;
