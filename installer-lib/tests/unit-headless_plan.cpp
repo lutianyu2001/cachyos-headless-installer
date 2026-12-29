@@ -103,32 +103,56 @@ TEST_CASE("headless partitioning")
         const auto strategy = headless_strategy_from_config(*parsed, true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
-        REQUIRE_EQ(layout->device, "/dev/nvme0n1"sv);
-        REQUIRE_EQ(layout->partitions.size(), 2);
 
-        REQUIRE_EQ(layout->partitions[0].device, "/dev/nvme0n1p1"sv);
-        REQUIRE_EQ(layout->partitions[0].fstype, "vfat"sv);
-        REQUIRE_EQ(layout->partitions[0].mountpoint, "/boot"sv);
-        REQUIRE_EQ(layout->partitions[0].size, "512M"sv);
+        REQUIRE_EQ(layout->selections.esp.device, "/dev/nvme0n1p1"sv);
+        REQUIRE_EQ(layout->selections.esp.mountpoint, "/boot"sv);
 
-        REQUIRE_EQ(layout->partitions[1].device, "/dev/nvme0n1p2"sv);
-        REQUIRE_EQ(layout->partitions[1].fstype, "btrfs"sv);
-        REQUIRE_EQ(layout->partitions[1].mountpoint, "/"sv);
-        REQUIRE_EQ(layout->partitions[1].size, "450G"sv);
+        REQUIRE_EQ(layout->selections.root.device, "/dev/nvme0n1p2"sv);
+        REQUIRE_EQ(layout->selections.root.fstype, "btrfs"sv);
 
-        REQUIRE_FALSE(layout->btrfs_subvolumes.empty());
+        REQUIRE_FALSE(layout->selections.btrfs_subvolumes.empty());
     }
-    SECTION("a gap in the declared partition numbers is rejected")
+    SECTION("nothing is formatted, and only the root and the ESP are taken")
+    {
+        const auto strategy = headless_strategy_from_config(valid_uefi_config(), true);
+        REQUIRE(strategy.has_value());
+
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
+        REQUIRE(layout != nullptr);
+        REQUIRE_FALSE(layout->selections.root.format_requested);
+        REQUIRE_FALSE(layout->selections.esp.format_requested);
+        REQUIRE(layout->selections.additional.empty());
+    }
+    SECTION("a third partition is refused")
+    {
+        auto cfg = valid_uefi_config();
+        cfg.partitions.push_back(PartitionConfig{.name = "/dev/nvme0n1p3"s, .mountpoint = "/home"s, .size = "100G"s, .fs_name = "ext4"s, .type = PartitionType::Additional});
+
+        const auto strategy = headless_strategy_from_config(cfg, true);
+        REQUIRE_FALSE(strategy.has_value());
+        REQUIRE(contains(joined_errors(strategy.error()), "only takes a root and an EFI system partition"sv));
+    }
+    SECTION("existing partitions keep their numbers, gaps included")
     {
         auto cfg                 = valid_uefi_config();
-        cfg.partitions[1].name   = "/dev/nvme0n1p3"s;
+        cfg.partitions[1].name   = "/dev/nvme0n1p5"s;
         const auto strategy      = headless_strategy_from_config(cfg, true);
-        REQUIRE_FALSE(strategy.has_value());
-        REQUIRE(contains(joined_errors(strategy.error()), "without gaps"sv));
+        REQUIRE(strategy.has_value());
+        REQUIRE_EQ(std::get<strategy::ApplyLayout>(*strategy).selections.root.device, "/dev/nvme0n1p5"sv);
     }
-    SECTION("a duplicated partition number is rejected")
+    SECTION("a partition of a loop device is accepted")
+    {
+        auto cfg               = valid_uefi_config();
+        cfg.device             = "/dev/loop0"s;
+        cfg.partitions[0].name = "/dev/loop0p1"s;
+        cfg.partitions[1].name = "/dev/loop0p5"s;
+        const auto strategy    = headless_strategy_from_config(cfg, true);
+        REQUIRE(strategy.has_value());
+        REQUIRE_EQ(std::get<strategy::ApplyLayout>(*strategy).selections.root.device, "/dev/loop0p5"sv);
+    }
+    SECTION("a partition declared twice is rejected")
     {
         auto cfg               = valid_uefi_config();
         cfg.partitions[1].name = "/dev/nvme0n1p1"s;
@@ -142,7 +166,7 @@ TEST_CASE("headless partitioning")
         cfg.partitions[0].name = "/dev/sda1"s;
         const auto strategy    = headless_strategy_from_config(cfg, true);
         REQUIRE_FALSE(strategy.has_value());
-        REQUIRE(contains(joined_errors(strategy.error()), "is not partition 1 of device"sv));
+        REQUIRE(contains(joined_errors(strategy.error()), "is not on device"sv));
     }
     SECTION("all problems are reported in one pass")
     {
@@ -171,7 +195,7 @@ TEST_CASE("headless partitioning")
 
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
-        REQUIRE(std::holds_alternative<strategy::CreateLayout>(*strategy));
+        REQUIRE(std::holds_alternative<strategy::ApplyLayout>(*strategy));
     }
     SECTION("rejected percentage")
     {
@@ -201,7 +225,7 @@ TEST_CASE("headless partitioning")
         REQUIRE_FALSE(strategy.has_value());
         REQUIRE(contains(joined_errors(strategy.error()), "allow_auto_partition"sv));
     }
-    SECTION("allow_auto_partition with the requested root filesystem")
+    SECTION("allow_auto_partition is refused: the disk is not partitioned")
     {
         auto cfg                 = valid_uefi_config();
         cfg.partitions.clear();
@@ -210,15 +234,8 @@ TEST_CASE("headless partitioning")
         cfg.bootloader           = "grub"s;
 
         const auto strategy = headless_strategy_from_config(cfg, true);
-        REQUIRE(strategy.has_value());
-
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
-        REQUIRE(layout != nullptr);
-        REQUIRE_EQ(layout->device, "/dev/nvme0n1"sv);
-        REQUIRE_EQ(layout->partitions.size(), 2);
-        CHECK_EQ(layout->partitions.front().mountpoint, "/boot/efi"sv);
-        CHECK_EQ(layout->partitions.front().size, "512MiB"sv);
-        CHECK_EQ(layout->partitions.back().fstype, "ext4"sv);
+        REQUIRE_FALSE(strategy.has_value());
+        REQUIRE(contains(joined_errors(strategy.error()), "only installs onto partitions that already exist"sv));
     }
     SECTION("luks_passphrase passed")
     {
@@ -227,7 +244,7 @@ TEST_CASE("headless partitioning")
 
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
-        REQUIRE_EQ(std::get<strategy::CreateLayout>(*strategy).luks_passphrase, std::optional{"secret"s});
+        REQUIRE_EQ(std::get<strategy::ApplyLayout>(*strategy).luks_passphrase, std::optional{"secret"s});
     }
     SECTION("luks_passphrase is refused where it cannot boot")
     {
@@ -249,7 +266,7 @@ TEST_CASE("headless partitioning")
 
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
-        REQUIRE(std::holds_alternative<strategy::CreateLayout>(*strategy));
+        REQUIRE(std::holds_alternative<strategy::ApplyLayout>(*strategy));
     }
     SECTION("explicit subvolumes replace the defaults")
     {
@@ -263,11 +280,11 @@ TEST_CASE("headless partitioning")
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
-        REQUIRE_EQ(layout->btrfs_subvolumes.size(), 2);
-        REQUIRE_EQ(layout->btrfs_subvolumes[0].subvolume, "@"sv);
-        REQUIRE_EQ(layout->btrfs_subvolumes[1].mountpoint, "/home"sv);
+        REQUIRE_EQ(layout->selections.btrfs_subvolumes.size(), 2);
+        REQUIRE_EQ(layout->selections.btrfs_subvolumes[0].subvolume, "@"sv);
+        REQUIRE_EQ(layout->selections.btrfs_subvolumes[1].mountpoint, "/home"sv);
     }
     SECTION("no subvolumes are invented for a non-btrfs root")
     {
@@ -278,9 +295,9 @@ TEST_CASE("headless partitioning")
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
-        REQUIRE(layout->btrfs_subvolumes.empty());
+        REQUIRE(layout->selections.btrfs_subvolumes.empty());
     }
     SECTION("a root partition without fs_name takes the global one")
     {
@@ -291,10 +308,10 @@ TEST_CASE("headless partitioning")
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
-        REQUIRE_EQ(layout->partitions[1].fstype, "ext4"sv);
-        REQUIRE(layout->btrfs_subvolumes.empty());
+        REQUIRE_EQ(layout->selections.root.fstype, "ext4"sv);
+        REQUIRE(layout->selections.btrfs_subvolumes.empty());
     }
     SECTION("only the root partition falls back to the global fs_name")
     {
@@ -325,10 +342,9 @@ TEST_CASE("headless partitioning")
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
-        REQUIRE(std::ranges::all_of(layout->partitions,
-            [](const auto& part) { return part.mount_opts == "noatime,compress=zstd"sv; }));
+        REQUIRE_EQ(layout->selections.root.mount_opts, "noatime,compress=zstd"sv);
     }
     SECTION("a missing device is rejected")
     {
@@ -347,17 +363,17 @@ TEST_CASE("headless partitioning")
 
         const auto strategy = headless_strategy_from_config(cfg, false);
         REQUIRE(strategy.has_value());
-        REQUIRE(std::holds_alternative<strategy::CreateLayout>(*strategy));
+        REQUIRE(std::holds_alternative<strategy::ApplyLayout>(*strategy));
     }
     SECTION("zfs root default pool&datasets")
     {
         const auto strategy = headless_strategy_from_config(valid_zfs_config(), true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
-        REQUIRE_EQ(layout->partitions[1].fstype, "zfs"sv);
-        REQUIRE(layout->btrfs_subvolumes.empty());
+        REQUIRE_EQ(layout->selections.root.fstype, "zfs"sv);
+        REQUIRE(layout->selections.btrfs_subvolumes.empty());
 
         REQUIRE(layout->zfs_setup.has_value());
         REQUIRE_EQ(layout->zfs_setup->zpool_name, "zpcachyos"sv);
@@ -375,7 +391,7 @@ TEST_CASE("headless partitioning")
         const auto strategy = headless_strategy_from_config(cfg, true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
         REQUIRE(layout->zfs_setup.has_value());
         REQUIRE(layout->zfs_setup->passphrase.has_value());
@@ -386,7 +402,7 @@ TEST_CASE("headless partitioning")
         const auto strategy = headless_strategy_from_config(valid_uefi_config(), true);
         REQUIRE(strategy.has_value());
 
-        const auto* layout = std::get_if<strategy::CreateLayout>(&*strategy);
+        const auto* layout = std::get_if<strategy::ApplyLayout>(&*strategy);
         REQUIRE(layout != nullptr);
         REQUIRE_FALSE(layout->zfs_setup.has_value());
     }

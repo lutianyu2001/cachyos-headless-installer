@@ -36,29 +36,34 @@ auto plan_targets(std::string_view root, const ChrootHost& host, const std::set<
 
 TEST_CASE("plan_chroot_mounts")
 {
-    SECTION("bare root gets every arch-chroot mount in order")
+    SECTION("bare root gets every mount in order")
     {
         const ChrootHost host{.efivars = true, .resolv_target = "/mnt/etc/resolv.conf"s};
         const auto plan = plan_chroot_mounts("/mnt/"sv, host, [](const std::string&) { return false; });
 
-        const std::vector<std::string> expected{"/mnt/proc"s, "/mnt/sys"s, "/mnt/sys/firmware/efi/efivars"s, "/mnt/dev"s, "/mnt/dev/pts"s,
+        const std::vector<std::string> expected{"/mnt/proc"s, "/mnt/sys"s, "/mnt/dev"s, "/mnt/dev/pts"s,
             "/mnt/dev/shm"s, "/mnt/run"s, "/mnt/tmp"s, "/mnt/etc/resolv.conf"s};
         REQUIRE_EQ(plan | std::ranges::views::transform(&ChrootMount::target) | std::ranges::to<std::vector<std::string>>(), expected);
 
         REQUIRE_EQ(std::string_view{plan[1].fstype}, "sysfs"sv);
         REQUIRE((plan[1].flags & MS_RDONLY) != 0);
-        REQUIRE(plan[2].optional);
-        REQUIRE_EQ(std::string_view{plan[4].data}, "mode=0620,gid=5"sv);
-        REQUIRE(plan[6].make_private);
-        REQUIRE_EQ(plan[6].flags, MS_BIND);
-        REQUIRE((plan[7].flags & MS_STRICTATIME) != 0);
-        REQUIRE_EQ(std::string_view{plan[8].source}, "/etc/resolv.conf"sv);
+        // the installer's own /dev, not a new devtmpfs
+        REQUIRE_EQ(std::string_view{plan[2].source}, "/dev"sv);
+        REQUIRE_EQ(plan[2].flags, MS_BIND);
+        REQUIRE(plan[2].make_private);
+        REQUIRE_EQ(std::string_view{plan[3].data}, "mode=0620,gid=5"sv);
+        REQUIRE(plan[5].make_private);
+        REQUIRE_EQ(plan[5].flags, MS_BIND);
+        REQUIRE((plan[6].flags & MS_STRICTATIME) != 0);
+        REQUIRE_EQ(std::string_view{plan[7].source}, "/etc/resolv.conf"sv);
     }
-    SECTION("no efivarfs on bios, no resolv.conf without a target")
+    SECTION("no efivarfs, also on UEFI, and no resolv.conf without a target")
     {
-        const auto plan = plan_targets("/mnt"sv, ChrootHost{});
-        REQUIRE(std::ranges::find(plan, "/mnt/sys/firmware/efi/efivars"s) == plan.end());
-        REQUIRE_EQ(plan.size(), 7);
+        for (const bool efivars : {false, true}) {
+            const auto plan = plan_targets("/mnt"sv, ChrootHost{.efivars = efivars, .resolv_target = std::nullopt});
+            REQUIRE(std::ranges::find(plan, "/mnt/sys/firmware/efi/efivars"s) == plan.end());
+            REQUIRE_EQ(plan.size(), 7);
+        }
     }
     SECTION("calamares-prepared target is not collided")
     {
@@ -69,8 +74,8 @@ TEST_CASE("plan_chroot_mounts")
     }
     SECTION("children of freshly mounted parent are always mounted")
     {
-        const auto plan = plan_targets("/mnt"sv, ChrootHost{.efivars = true, .resolv_target = std::nullopt}, {"/mnt/sys/firmware/efi/efivars"s});
-        REQUIRE(std::ranges::find(plan, "/mnt/sys/firmware/efi/efivars"s) != plan.end());
+        const auto plan = plan_targets("/mnt"sv, ChrootHost{.efivars = true, .resolv_target = std::nullopt}, {"/mnt/dev/pts"s});
+        REQUIRE(std::ranges::find(plan, "/mnt/dev/pts"s) != plan.end());
     }
 }
 
