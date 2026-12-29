@@ -302,6 +302,11 @@ auto apply_zfs_root(const gucc::fs::ZfsSetupConfig& zfs_setup,
 
     std::ranges::sort(mountable, {}, &gucc::fs::ZfsDataset::mountpoint);
     for (const auto& dataset : mountable) {
+        // the pool is not made here: whoever made it may have left a dataset out
+        if (!gucc::utils::exec_checked({"/usr/bin/zfs"s, "list"s, "-H"s, "-o"s, "name"s, dataset.zpath})) {
+            spdlog::info("zfs: the pool holds no dataset '{}', not mounting it", dataset.zpath);
+            continue;
+        }
         if (auto res = lift(gucc::fs::zfs_mount(dataset.zpath)); !res) {
             return res;
         }
