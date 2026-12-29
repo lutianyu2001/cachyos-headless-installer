@@ -9,6 +9,7 @@
 #include "headless/environment.hpp"
 #include "headless/format.hpp"
 #include "headless/install.hpp"
+#include "headless/licenses.hpp"
 #include "headless/messages.hpp"
 #include "headless/others.hpp"
 #include "headless/prepare.hpp"
@@ -45,6 +46,7 @@ Usage:
 
   --cache-dir <DIR>   keep what is downloaded (CachyOS's root file system, the packages) in <DIR> for another run
   --version           print the version
+  --licenses          print the licences of the program and of the libraries built into it
   --help              print this
 
 <SETTINGS> is a TOML file, which may take its values from other files with `extends`. Runs as root, on a computer
@@ -205,6 +207,9 @@ int main(int argc, char** argv) {
         if (argument == "--version"sv) {
             fmt::print("cachyos-headless-installer {}\n", INSTALLER_VERSION);
             return 0;
+        }
+        if (argument == "--licenses"sv) {
+            return print_licenses() ? 0 : 1;
         }
         if (argument == "--check"sv) {
             options.check_only = true;

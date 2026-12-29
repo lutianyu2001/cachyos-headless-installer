@@ -90,6 +90,8 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
     - Installs without asking
 - `--cache-dir <DIR>`
     - Keeps what is downloaded in `<DIR>` for another run
+- `--licenses`
+    - Prints the licences of the program and of the libraries built into it
 
 Recommended order:
 

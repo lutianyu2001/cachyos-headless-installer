@@ -118,6 +118,7 @@ add_executable(${PROJECT_NAME}
    src/headless/files.cpp src/headless/files.hpp
    src/headless/format.cpp src/headless/format.hpp
    src/headless/install.cpp src/headless/install.hpp
+   src/headless/licenses.cpp src/headless/licenses.hpp
    src/headless/messages.cpp src/headless/messages.hpp
    src/headless/others.cpp src/headless/others.hpp
    src/headless/packages.cpp src/headless/packages.hpp
@@ -158,6 +159,15 @@ include(CosInstall)
 
 if(COS_INSTALLER_BUILD_TESTS)
    add_subdirectory(tests)
+endif()
+
+# what `--licenses` prints
+include(Licenses)
+set_source_files_properties(src/headless/licenses.cpp PROPERTIES
+   COMPILE_OPTIONS "--embed-dir=${LICENSES_DIR}" OBJECT_DEPENDS ${LICENSES_DIR}/licenses.txt)
+if(COS_INSTALLER_BUILD_TESTS)
+   add_test(NAME licenses
+      COMMAND sh -c "\"$1\" --licenses | cmp - \"$2\"" sh $<TARGET_FILE:${PROJECT_NAME}> ${LICENSES_DIR}/licenses.txt)
 endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE project_warnings project_options tui_includes spdlog::spdlog fmt::fmt gucc::gucc cachyos::installer-lib

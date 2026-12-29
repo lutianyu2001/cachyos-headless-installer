@@ -87,6 +87,8 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
     - 不进行询问，直接安装
 - `--cache-dir <DIR>`
     - 将下载的内容保存在 `<DIR>` 中，供再次运行使用
+- `--licenses`
+    - 输出本程序及其内置的各个库的许可证
 
 建议按以下顺序操作：
 

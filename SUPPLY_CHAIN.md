@@ -10,10 +10,10 @@ one static file, built by [`Containerfile`](Containerfile), so everything below 
 | curl | the one cpr fetches | built along, with HTTP and HTTPS alone |
 | OpenSSL, musl, libstdc++ | those of the build image, `docker.io/library/alpine:edge` | Alpine's packages |
 
-A published copy of the program comes with:
-
-- the commit it was built from, so that its source can be fetched;
-- the licence text of every row above, and their copyright notices.
+`cachyos-headless-installer --licenses` prints the licence text and the copyright notices of every row above, with
+the exact version and the address of its source. [`cmake/Licenses.cmake`](cmake/Licenses.cmake) puts that list
+together at each build: a library added to the build is added there too. The texts that Alpine's packages leave out
+are in [`cmake/license-texts/`](cmake/license-texts).
 
 To build it with a changed library, change that library's version in `CMakeLists.txt`, or the image in
 `Containerfile`, and build again.
