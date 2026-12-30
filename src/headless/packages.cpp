@@ -374,6 +374,17 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
         wanted->insert(wanted->end(), {"snapper", "btrfs-assistant", std::string{snapshots}});
     }
 
+    // the firewall the settings name in place of the one CachyOS installs, wherever its lists have it
+    for (const std::string package : {"ufw", "ufw-extras", "firewalld", "firewall-config"}) {
+        std::erase(*wanted, package);
+        if (auto without = remove_packages(*profiles, {package}); without) {
+            profiles = std::move(*without);
+        }
+    }
+    for (auto& package : firewall_packages(settings.firewall, settings.desktop != "none"sv)) {
+        wanted->push_back(std::move(package));
+    }
+
     // en_US.UTF-8 as packages name a language: en-us
     std::string language{settings.locale.substr(0, settings.locale.find('.'))};
     std::ranges::transform(language, language.begin(), [](char ch) {
@@ -436,6 +447,61 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     }
     msg2(fmt::format("added to the installer's lists:{}", names));
     return {};
+}
+
+auto firewall_names(const Settings& settings, const std::string& directory) noexcept -> std::expected<std::vector<std::string>, std::string> {
+    const bool ufw = settings.firewall.program == "ufw"sv;
+    std::error_code failed{};
+    fs::create_directories(directory, failed);
+    std::vector<std::string> names{};
+    for (const auto& package : firewall_packages(settings.firewall, false)) {
+        // the package itself, not what it needs
+        if (!run({"pacman", "-Sddw", "--noconfirm", "--cachedir", directory, package}, {.quiet = true}).ok()) {
+            return std::unexpected(fmt::format("could not download the package \"{}\"", package));
+        }
+    }
+    for (const auto& entry : fs::directory_iterator{directory, failed}) {
+        const auto file = entry.path().string();
+        if (!file.contains(".pkg.tar"sv) || file.ends_with(".sig"sv)) {
+            continue;
+        }
+        const auto read = ufw ? run({"bsdtar", "-xOf", file, "etc/ufw/applications.d/*"}, {.quiet = true}) : run({"bsdtar", "-tf", file}, {.quiet = true});
+        for (const auto line : lines_of(read.output)) {
+            // [KDE Connect], or usr/lib/firewalld/services/kdeconnect.xml
+            constexpr auto services = "usr/lib/firewalld/services/"sv;
+            constexpr auto ending   = ".xml"sv;
+            if (ufw && line.starts_with('[') && line.contains(']')) {
+                names.emplace_back(line.substr(1, line.find(']') - 1));
+            } else if (!ufw && line.starts_with(services) && line.ends_with(ending)) {
+                names.emplace_back(line.substr(services.size(), line.size() - services.size() - ending.size()));
+            }
+        }
+    }
+    fs::remove_all(directory, failed);
+    if (names.empty()) {
+        return std::unexpected(fmt::format("could not read the services {} comes with", settings.firewall.program));
+    }
+    if (ufw) {
+        // it passes over a profile that has a name of these
+        const auto known = names_in_database("/etc/services");
+        names.insert(names.end(), known.begin(), known.end());
+    }
+    return names;
+}
+
+auto names_in_database(const std::string& file) noexcept -> std::vector<std::string> {
+    std::vector<std::string> names{};
+    const auto content = read_file(file);
+    for (const auto line : lines_of(content)) {
+        // <NAME> <NUMBER> <OTHER NAME>... # <COMMENT>
+        const auto words = words_of(line.substr(0, line.find('#')));
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (i != 1) {
+                names.push_back(words[i]);
+            }
+        }
+    }
+    return names;
 }
 
 }  // namespace headless

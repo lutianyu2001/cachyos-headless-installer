@@ -176,24 +176,65 @@ class Setup final {
         return {};
     }
 
-    // The installer turns the firewall on with `ufw enable`, which also loads the rules at once (into a network
-    // namespace of its own, never the host's) and fails where that cannot be done, before it has written the
-    // setting down.
-    // (the service's link leads to a path of the new system, so from here it is only a link)
+    // The installer has set the firewall up as CachyOS has it; what the settings say goes on top. Only the new
+    // system's files are written: what is loaded now is the host's firewall.
     auto firewall() -> Result {
-        std::error_code failed{};
-        const auto conf = m_root + "/etc/ufw/ufw.conf";
-        if (!fs::is_symlink(m_root + "/etc/systemd/system/multi-user.target.wants/ufw.service", failed) || !fs::is_regular_file(conf, failed)) {
+        const auto& wanted = m_settings.firewall;
+        if (wanted.program == "none"sv) {
             return {};
         }
         msg2("firewall");
-        auto file = TextFile::load(conf);
-        for (auto& line : file.lines) {
-            if (line.starts_with("ENABLED="sv)) {
-                line = "ENABLED=yes";
+        if (wanted.program == "firewalld"sv) {
+            return wanted.customized() ? firewalld() : Result{};
+        }
+        const auto conf = m_root + "/etc/ufw/ufw.conf";
+        if (wanted.customized()) {
+            // an enabled ufw would also load each rule
+            if (!ufw_enabled(conf, false)) {
+                return wrong("could not write \"/etc/ufw/ufw.conf\"");
+            }
+            const auto profiles = ufw_profiles(wanted);
+            if (!profiles.empty() && !write_file(m_root + "/etc/ufw/applications.d/cachyos-headless-installer", profiles)) {
+                return wrong("could not write \"/etc/ufw/applications.d/cachyos-headless-installer\"");
+            }
+            for (auto command : ufw_commands(wanted)) {
+                // ufw looks at the kernel's firewall all the same: a network namespace of its own has an empty one
+                command.insert(command.begin(), {"unshare", "--net", "--"});
+                if (!in_root(command)) {
+                    return wrong("could not give ufw the rules of the settings");
+                }
             }
         }
-        return file.has("ENABLED=yes"sv) && file.save() ? Result{} : wrong("could not turn the firewall on in \"/etc/ufw/ufw.conf\"");
+        // `ufw enable` fails where it cannot load the rules, before it has written the setting down
+        return ufw_enabled(conf, true) ? Result{} : wrong("could not turn the firewall on in \"/etc/ufw/ufw.conf\"");
+    }
+
+    static auto ufw_enabled(const std::string& conf, bool enabled) noexcept -> bool {
+        const auto setting = enabled ? "ENABLED=yes"sv : "ENABLED=no"sv;
+        auto file          = TextFile::load(conf);
+        for (auto& line : file.lines) {
+            if (line.starts_with("ENABLED="sv)) {
+                line = setting;
+            }
+        }
+        return file.has(setting) && file.save();
+    }
+
+    auto firewalld() const -> Result {
+        std::error_code failed{};
+        const auto directory = m_root + "/etc/firewalld/services";
+        fs::create_directories(directory, failed);
+        for (const auto& [name, content] : firewalld_services(m_settings.firewall)) {
+            if (!write_file(fmt::format("{}/{}.xml", directory, name), content)) {
+                return wrong(fmt::format("could not write \"/etc/firewalld/services/{}.xml\"", name));
+            }
+        }
+        for (const auto& command : firewalld_commands(m_settings.firewall)) {
+            if (!in_root(command)) {
+                return wrong("could not give firewalld the rules of the settings");
+            }
+        }
+        return {};
     }
 
     // The session a login screen starts when it logs the user in by itself: the one named as the desktop, else

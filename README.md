@@ -35,6 +35,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
   -> boot entry of the firmware: none is added or changed
   -> left as it is: everything else on "/dev/nvme0n1"
   -> the system: desktop kde, linux-cachyos, linux-cachyos-lts, zh_CN.UTF-8, America/New_York, host cachy, user alice (/usr/bin/zsh)
+  -> firewall: ufw, which refuses a connection that no rule is about
   -> SSH host keys: the 3 given
 ```
 
@@ -48,6 +49,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - GRUB, systemd-boot, rEFInd or Limine
 - btrfs, XFS, ext4, F2FS or ZFS, encrypted or not
 - Any desktop of CachyOS's installer, or none
+- ufw or firewalld, set up with your own rules, or no firewall
 
 ## Prerequisites
 
@@ -138,9 +140,21 @@ Linux, whose home directory, swap file and SSH host keys it uses too.
 | `encrypt_root` | `true`, `false` |
 | `kernels` | one or more of CachyOS's kernels |
 | `boot_entry` | `last` (the computer goes on starting what it starts now), `first`, `none` |
+| `firewall` | `ufw`, `firewalld`, `none` |
+| `firewall_incoming` | `deny` (connections that no rule is about are refused), `allow` |
 
 Further settings add or leave out packages, keep the SSH host keys, add kernel parameters and add lines to
 `/etc/fstab`, for a home directory that is kept.
+
+The firewall's rules name ports or protocols, and may limit them to some addresses:
+
+```toml
+firewall_allow = [
+  "22/tcp",
+  { name = "database", description = "For the home network", ports = "5432/tcp", from = "192.168.0.0/24" },
+]
+firewall_deny = [{ ports = "445/tcp", reject = true }]
+```
 
 A settings file can take its values from others:
 

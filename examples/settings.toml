@@ -68,14 +68,38 @@ boot_entry = "last"
 
 # What follows is optional.
 
+# The firewall: `ufw`, `firewalld` (with `firewall-config`, its window, on a desktop) or `none`.
+firewall = "ufw"
+# Connections from other computers that no rule is about: `deny` refuses them, `allow` lets them in. With KDE, KDE
+# Connect is let in either way; with `firewalld` and `deny`, so is ssh, as firewalld comes.
+firewall_incoming = "deny"
+# What is let in: a port (`"22/tcp"`), a range of them (`"8000-8100/udp"`), or a rule in braces, on one line:
+#   { name = "web", description = "The test server", ports = ["80/tcp", "3000-3999/tcp"], from = "192.168.0.0/24" }
+# A rule has any of these; a list with one entry may do without its brackets:
+#   ports        as above
+#   protocols    those without ports: with `ufw` `ah`, `esp`, `gre`, `vrrp`, `igmp` and `ipv6`, with `firewalld` any in
+#                /etc/protocols. With neither `ports` nor `protocols` the rule is about everything.
+#   from         where it comes from, IPv4 or IPv6 addresses or networks; any when left out
+#   to           the address of this computer it goes to; any when left out
+#   limit        with `ufw` `true`: 5 connections in 30 seconds from one address, more are refused; with `firewalld` how
+#                many connections there may be from all addresses together, such as `"10/m"` (`s`, `m`, `h` or `d`);
+#                5 may come at once
+#   name         letters, digits, "-" and "_": the firewall lists the rule under it
+#   description  goes with the name
+firewall_allow = []
+# What is refused, written the same way. A rule here has no `limit` and may have `reject = true`: the other computer
+# is told so at once, where it would wait for an answer otherwise.
+# Of two rules about the same connection the one with the narrower `from` counts, then the one with the narrower `to`,
+# then the one that refuses.
+firewall_deny = []
+
 # Groups of the graphical installer's page "Additional packages" that it leaves unticked, such as
 # `["Printing-Support", "Support for HP Printer/Scanner", "Accessibility Tools"]`. What that page ticks by default
 # is installed.
 additional_package_groups = []
 # more packages installed with the system, from CachyOS's repositories
 additional_packages = []
-# Packages that would be installed and are left out. The firewall is ufw, with ufw-extras: to have another
-# one, leave both out here and name the other one above (`"firewalld"`, which is then the one turned on).
+# packages that would be installed and are left out
 excluded_packages = []
 # The SSH host keys, so that other computers go on recognising this one: the private keys themselves, one after
 # another, or the files that hold them, a line each, named from where this file is. Empty: new keys.

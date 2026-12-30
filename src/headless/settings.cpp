@@ -35,7 +35,7 @@ struct Field {
     Member member;
 };
 
-// every key a settings file may hold
+// every key a settings file may hold, besides `extends` and the firewall's
 const std::array kFields{
     Field{"root"sv, &Settings::root},
     Field{"esp"sv, &Settings::esp},
@@ -142,6 +142,99 @@ auto assign(Settings& settings, const Field& field, const toml::node& node) -> b
         field.member);
 }
 
+// A string, or a list of them; nothing when it is something else.
+auto strings_of(const toml::node& node) -> std::optional<std::vector<std::string>> {
+    if (const auto value = node.value<std::string>(); node.is_string() && value) {
+        return std::vector{*value};
+    }
+    const auto* list = node.as_array();
+    if (list == nullptr) {
+        return std::nullopt;
+    }
+    std::vector<std::string> values{};
+    for (const auto& element : *list) {
+        const auto value = element.value<std::string>();
+        if (!element.is_string() || !value) {
+            return std::nullopt;
+        }
+        values.push_back(*value);
+    }
+    return values;
+}
+
+// One key of a rule of the firewall: what it should have been, empty when it is right.
+auto read_rule_key(FirewallRule& rule, std::string_view key, const toml::node& node) -> std::string_view {
+    if (key == "name"sv || key == "description"sv) {
+        const auto value = node.value<std::string>();
+        if (!node.is_string() || !value || value->empty()) {
+            return "a string in quotes"sv;
+        }
+        (key == "name"sv ? rule.name : rule.description) = *value;
+        return {};
+    }
+    if (key == "reject"sv) {
+        const auto value = node.value<bool>();
+        if (!node.is_boolean() || !value) {
+            return "`true` or `false`"sv;
+        }
+        rule.reject = *value;
+        return {};
+    }
+    if (key == "limit"sv) {
+        if (const auto value = node.value<bool>(); node.is_boolean() && value) {
+            rule.limited = *value;
+            return {};
+        }
+        const auto rate = node.value<std::string>();
+        if (!node.is_string() || !rate || rate->empty()) {
+            return "`true`, or with firewalld a rate such as `\"10/m\"`"sv;
+        }
+        rule.limited = true;
+        rule.rate    = *rate;
+        return {};
+    }
+    auto values = strings_of(node);
+    // an empty list would read as "any"
+    if (!values || values->empty()) {
+        return "a string in quotes or a list of them, such as `[\"a\", \"b\"]`"sv;
+    }
+    (key == "ports"sv ? rule.ports : key == "protocols"sv ? rule.protocols : key == "from"sv ? rule.from : rule.to) = std::move(*values);
+    return {};
+}
+
+// The list of `firewall_allow` or `firewall_deny`: ports, and rules that say more. The error comes without the file.
+auto read_rules(const toml::node& node, std::string_view setting) -> std::expected<std::vector<FirewallRule>, std::string> {
+    constexpr std::array keys{"name"sv, "description"sv, "ports"sv, "protocols"sv, "from"sv, "to"sv, "limit"sv, "reject"sv};
+    const auto wrong = [&](const toml::node& where, std::string_view text) {
+        return std::unexpected(fmt::format("line {}: `{}`{}", where.source().begin.line, setting, text));
+    };
+    constexpr auto takes = " takes a list of ports and rules, such as `[\"22/tcp\", { name = \"web\", ports = [\"80/tcp\"] }]`"sv;
+    const auto* list     = node.as_array();
+    if (list == nullptr) {
+        return wrong(node, takes);
+    }
+    std::vector<FirewallRule> rules{};
+    for (const auto& element : *list) {
+        FirewallRule rule{};
+        if (const auto port = element.value<std::string>(); element.is_string() && port) {
+            rule.ports.push_back(*port);
+        } else if (const auto* table = element.as_table(); table != nullptr) {
+            for (const auto& [key, value] : *table) {
+                if (!one_of(keys, key.str())) {
+                    return wrong(value, fmt::format(": a rule has no \"{}\"; it has {}", key.str(), listed(keys)));
+                }
+                if (const auto expected = read_rule_key(rule, key.str(), value); !expected.empty()) {
+                    return wrong(value, fmt::format(": `{}` takes {}", key.str(), expected));
+                }
+            }
+        } else {
+            return wrong(element, takes);
+        }
+        rules.push_back(std::move(rule));
+    }
+    return rules;
+}
+
 // One settings file as it was read, and the files it extends, in the order it lists them.
 struct Source {
     toml::table table{};
@@ -159,27 +252,14 @@ auto extended_by(const std::string& file, const toml::table& table) -> std::expe
     if (node == nullptr) {
         return {};
     }
-    const auto wrong = [&] {
+    const auto named = strings_of(*node);
+    if (!named) {
         return std::unexpected(fmt::format("\"{}\", line {}: `extends` takes a file in quotes, or a list of them such as `[\"a.toml\", \"b.toml\"]`",
             file, node->source().begin.line));
-    };
-    std::vector<std::string> named{};
-    if (const auto* list = node->as_array(); list != nullptr) {
-        for (const auto& element : *list) {
-            const auto value = element.value<std::string>();
-            if (!element.is_string() || !value) {
-                return wrong();
-            }
-            named.push_back(*value);
-        }
-    } else if (const auto value = node->value<std::string>(); node->is_string() && value) {
-        named.push_back(*value);
-    } else {
-        return wrong();
     }
 
     std::vector<std::string> files{};
-    for (const auto& name : named) {
+    for (const auto& name : *named) {
         std::error_code failed{};
         const auto path = fs::path{name}.is_absolute() ? fs::path{name} : fs::path{file}.parent_path() / name;
         if (name.empty() || !fs::is_regular_file(path, failed)) {
@@ -273,6 +353,22 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
     for (const auto& [key, node] : table) {
         const auto name = key.str();
         if (name == kExtends) {
+            continue;
+        }
+        if (name == "firewall"sv || name == "firewall_incoming"sv) {
+            const auto value = node.value<std::string>();
+            if (!node.is_string() || !value) {
+                return fmt::format("\"{}\", line {}: `{}` takes a string in quotes", file, node.source().begin.line, name);
+            }
+            (name == "firewall"sv ? settings.firewall.program : settings.firewall.incoming) = *value;
+            continue;
+        }
+        if (name == "firewall_allow"sv || name == "firewall_deny"sv) {
+            auto rules = read_rules(node, name);
+            if (!rules) {
+                return fmt::format("\"{}\", {}", file, rules.error());
+            }
+            (name == "firewall_allow"sv ? settings.firewall.allow : settings.firewall.deny) = std::move(*rules);
             continue;
         }
         const auto field = std::ranges::find(kFields, name, &Field::name);
@@ -447,6 +543,17 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
     if (!settings.encryption_passphrase.empty() && settings.encryption_passphrase.size() < shortest_passphrase(settings)) {
         return wrong(fmt::format("`encryption_passphrase`: at least {} characters with `root_file_system = \"zfs\"`",
             shortest_passphrase(settings)));
+    }
+    if (auto problem = check_firewall(settings.firewall); !problem.empty()) {
+        return wrong(std::move(problem));
+    }
+    for (const auto* packages : {&settings.additional_packages, &settings.excluded_packages}) {
+        for (const auto name : {"ufw"sv, "firewalld"sv}) {
+            if (std::ranges::find(*packages, name) != packages->end()) {
+                return wrong(fmt::format("`{}`: which firewall is installed is said by `firewall`, not by naming \"{}\" here",
+                    packages == &settings.additional_packages ? "additional_packages" : "excluded_packages", name));
+            }
+        }
     }
     std::error_code failed{};
     if (fs::is_directory("/usr/share/zoneinfo", failed) && !fs::is_regular_file(fs::path{"/usr/share/zoneinfo"} / settings.timezone, failed)) {

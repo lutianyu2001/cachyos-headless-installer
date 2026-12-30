@@ -116,6 +116,7 @@ add_executable(${PROJECT_NAME}
    src/headless/boot_entry.cpp src/headless/boot_entry.hpp
    src/headless/environment.cpp src/headless/environment.hpp
    src/headless/files.cpp src/headless/files.hpp
+   src/headless/firewall.cpp src/headless/firewall.hpp
    src/headless/format.cpp src/headless/format.hpp
    src/headless/install.cpp src/headless/install.hpp
    src/headless/licenses.cpp src/headless/licenses.hpp

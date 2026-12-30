@@ -18,8 +18,8 @@ set -eu
 if [ "$1" = --remove ]; then
   for loop in $(losetup -nO NAME -j "$2/disk.img"); do losetup -d "$loop"; done
   rm -f "$2/disk.img" "$2/test.toml" "$2/host-key" "$2/host-keys"
-  # what boot-test-disk and test-live wrote beside them
-  rm -f "$2/unlock.ppm" "$2/login.ppm" "$2/desktop.ppm" "$2/serial.log" "$2/live.log"
+  # what was put there for boot-test-disk, and what it and test-live wrote
+  rm -f "$2/firewall-probes" "$2/unlock.ppm" "$2/login.ppm" "$2/desktop.ppm" "$2/serial.log" "$2/live.log"
   exit 0
 fi
 dir=$1

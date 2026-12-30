@@ -6,6 +6,8 @@
 // The settings of an install, read from a TOML file: what the graphical installer lets one choose, and the
 // partitions the install may touch.
 
+#include "headless/firewall.hpp"
+
 #include <cstddef>      // for size_t
 #include <expected>     // for expected
 #include <string>       // for string
@@ -39,6 +41,9 @@ struct Settings {
     bool encrypt_root{false};
     std::string encryption_passphrase{};
     std::string boot_entry{"last"};
+
+    // `firewall`, `firewall_incoming`, `firewall_allow` and `firewall_deny`
+    Firewall firewall{};
 
     std::vector<std::string> additional_package_groups{};
     std::vector<std::string> additional_packages{};

@@ -128,6 +128,50 @@ keys/host-keys
             CHECK(settings.error().contains(" takes "));
         }
     }
+    SECTION("the firewall")
+    {
+        const File file{std::string{kSmallest} + R"(
+firewall = "firewalld"
+firewall_incoming = "allow"
+firewall_allow = [
+  "22/tcp",
+  { name = "web", description = "A server", ports = ["80/tcp", "443/tcp"], from = "10.0.0.0/8", to = ["10.0.0.1"], limit = "10/m" },
+  { protocols = "esp", limit = false },
+]
+firewall_deny = [{ ports = "445/tcp", reject = true }]
+)"};
+        const auto settings = headless::load_settings(file.path());
+        REQUIRE(settings.has_value());
+        const auto& firewall = settings->firewall;
+        CHECK(firewall.program == "firewalld");
+        CHECK(firewall.incoming == "allow");
+        REQUIRE(firewall.allow.size() == 3);
+        CHECK(firewall.allow[0] == headless::FirewallRule{.ports = {"22/tcp"}});
+        CHECK(firewall.allow[1] == headless::FirewallRule{.name = "web", .description = "A server", .ports = {"80/tcp", "443/tcp"},
+                  .from = {"10.0.0.0/8"}, .to = {"10.0.0.1"}, .limited = true, .rate = "10/m"});
+        CHECK(firewall.allow[2] == headless::FirewallRule{.protocols = {"esp"}});
+        CHECK(firewall.deny == std::vector{headless::FirewallRule{.ports = {"445/tcp"}, .reject = true}});
+        CHECK(headless::check_settings(*settings).has_value());
+    }
+    SECTION("rules of the firewall that are none")
+    {
+        const auto refused = [](std::string_view line) {
+            const File file{line};
+            const auto settings = headless::load_settings(file.path());
+            REQUIRE_FALSE(settings.has_value());
+            CHECK(settings.error().contains("line 1: `firewall"));
+            return settings.error();
+        };
+        CHECK(refused("firewall = true").contains(" takes "));
+        CHECK(refused("firewall_allow = \"22/tcp\"").contains(" takes a list"));
+        CHECK(refused("firewall_allow = [22]").contains(" takes a list"));
+        CHECK(refused("firewall_deny = [{ port = \"22/tcp\" }]").contains("a rule has no \"port\""));
+        CHECK(refused("firewall_deny = [{ ports = [] }]").contains("`ports` takes"));
+        CHECK(refused("firewall_deny = [{ from = 3 }]").contains("`from` takes"));
+        CHECK(refused("firewall_deny = [{ name = \"\" }]").contains("`name` takes"));
+        CHECK(refused("firewall_deny = [{ reject = \"yes\" }]").contains("`reject` takes"));
+        CHECK(refused("firewall_allow = [{ limit = 6 }]").contains("`limit` takes"));
+    }
     SECTION("a file that is not TOML, and one that is not there")
     {
         const File file{"root = \n"};
@@ -262,6 +306,9 @@ TEST_CASE("settings are checked")
         CHECK(checked("keymap = \"us intl\"").contains("`keymap`"));
         CHECK(checked("kernels = []").contains("`kernels`"));
         CHECK(checked("root_uuid = \"1234\"").contains("`root_uuid`"));
+        CHECK(checked("firewall_allow = [\"22\"]").contains("`firewall_allow`"));
+        CHECK(checked("excluded_packages = [\"ufw\"]").contains("`excluded_packages`"));
+        CHECK(checked("additional_packages = [\"firewalld\"]").contains("`firewall`"));
     }
     SECTION("values that do not go together")
     {

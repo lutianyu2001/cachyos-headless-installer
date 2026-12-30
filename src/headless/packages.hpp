@@ -45,6 +45,14 @@ namespace headless {
     const std::vector<std::string>& installed,
     const std::function<std::vector<std::string>(const std::string&)>& dependents) noexcept -> std::vector<std::string>;
 
+/// In the environment: the names of the services the firewall comes with, which a rule of the settings cannot have,
+/// read from its package. `directory` holds the package meanwhile and is gone afterwards.
+[[nodiscard]] auto firewall_names(const Settings& settings, const std::string& directory) noexcept
+    -> std::expected<std::vector<std::string>, std::string>;
+
+/// The names in a file of the form of /etc/services and /etc/protocols, the other names of an entry included.
+[[nodiscard]] auto names_in_database(const std::string& file) noexcept -> std::vector<std::string>;
+
 /// In the environment: downloads both lists, works out the packages for these settings and writes the
 /// installer's lists for this install to the file `to`.
 [[nodiscard]] auto write_package_lists(const Settings& settings, const std::string& to) noexcept -> std::expected<void, std::string>;

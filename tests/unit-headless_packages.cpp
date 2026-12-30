@@ -4,7 +4,11 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest_compatibility.h"
 
+#include "headless/files.hpp"
 #include "headless/packages.hpp"
+
+#include <stdlib.h>  // for mkstemp
+#include <unistd.h>  // for close, unlink
 
 #include <algorithm>
 #include <map>
@@ -211,4 +215,15 @@ TEST_CASE("an excluded package that another one needs")
         CHECK(headless::listed_needing("lib"s, listed, installed, dependents) == std::vector{"top"s});
         CHECK(headless::listed_needing("plain"s, listed, installed, dependents).empty());
     }
+}
+
+TEST_CASE("the names in a database of services or protocols")
+{
+    char file[] = "/tmp/unit-headless-names.XXXXXX";
+    const int fd = ::mkstemp(file);
+    REQUIRE(fd >= 0);
+    ::close(fd);
+    REQUIRE(headless::write_file(file, "# services\nssh  22/tcp\nhttp 80/tcp www WWW # the web\n\nesp 50 IPSEC-ESP\n"));
+    CHECK(headless::names_in_database(file) == std::vector{"ssh"s, "http"s, "www"s, "WWW"s, "esp"s, "IPSEC-ESP"s});
+    ::unlink(file);
 }

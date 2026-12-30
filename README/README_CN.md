@@ -34,6 +34,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
   -> boot entry of the firmware: none is added or changed
   -> left as it is: everything else on "/dev/nvme0n1"
   -> the system: desktop kde, linux-cachyos, linux-cachyos-lts, zh_CN.UTF-8, America/New_York, host cachy, user alice (/usr/bin/zsh)
+  -> firewall: ufw, which refuses a connection that no rule is about
   -> SSH host keys: the 3 given
 ```
 
@@ -47,6 +48,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - 支持 GRUB、systemd-boot、rEFInd 或 Limine
 - 支持 btrfs、XFS、ext4、F2FS 或 ZFS，加密与否均可
 - 支持 CachyOS 安装程序提供的任意桌面环境，也可不安装桌面环境
+- 支持 ufw 或 firewalld，并按你给出的规则配置，也可不安装防火墙
 
 ## 前提条件
 
@@ -131,8 +133,20 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
 | `encrypt_root` | `true`、`false` |
 | `kernels` | CachyOS 的一个或多个内核 |
 | `boot_entry` | `last`（计算机仍会启动它当前启动的系统）、`first`、`none` |
+| `firewall` | `ufw`、`firewalld`、`none` |
+| `firewall_incoming` | `deny`（拦截没有规则涉及的连接）、`allow` |
 
 此外，还有一些设置可以添加或略去软件包、保留 SSH 主机密钥、添加内核参数，并为要保留的 home 目录向 `/etc/fstab` 添加条目。
+
+防火墙规则按端口或协议编写，还可以限定只对某些地址生效：
+
+```toml
+firewall_allow = [
+  "22/tcp",
+  { name = "database", description = "For the home network", ports = "5432/tcp", from = "192.168.0.0/24" },
+]
+firewall_deny = [{ ports = "445/tcp", reject = true }]
+```
 
 设置文件可以从其他文件取值：
 

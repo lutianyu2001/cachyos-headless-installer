@@ -361,6 +361,19 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     }
     msg2(fmt::format("the system: desktop {}, {}, {}, {}, host {}, user {} ({})", settings.desktop, kernels,
         settings.locale, settings.timezone, settings.host_name, settings.user_name, settings.user_shell));
+    const auto& firewall = settings.firewall;
+    if (firewall.program == "none"sv) {
+        msg2("firewall: none");
+    } else {
+        msg2(fmt::format("firewall: {}, which {} a connection that no rule is about", firewall.program,
+            firewall.incoming == "allow"sv ? "lets in" : "refuses"));
+        for (const auto& rule : firewall.allow) {
+            msg2(fmt::format("  lets in: {}", describe(rule)));
+        }
+        for (const auto& rule : firewall.deny) {
+            msg2(fmt::format("  refuses: {}", describe(rule)));
+        }
+    }
     if (!target.ssh_keys.empty()) {
         msg2(fmt::format("SSH host keys: the {} given", count(target.ssh_keys, "-----BEGIN "sv)));
     }

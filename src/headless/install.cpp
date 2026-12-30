@@ -209,6 +209,16 @@ auto make_ready(const Prepared& prepared, const std::string& shared, bool live_m
     if (!settings.keymap_variant.empty() && !has_variant(settings.keymap, settings.keymap_variant)) {
         return fail(fmt::format("`keymap_variant`: the keyboard layout \"{}\" has no variant \"{}\"", settings.keymap, settings.keymap_variant));
     }
+    const auto& firewall = settings.firewall;
+    if (!firewall.allow.empty() || !firewall.deny.empty()) {
+        const auto taken = firewall_names(settings, shared + "/firewall");
+        if (!taken) {
+            return fail(taken.error());
+        }
+        if (const auto problem = check_firewall_names(firewall, *taken, names_in_database("/etc/protocols")); !problem.empty()) {
+            return fail(problem);
+        }
+    }
     if (!prepared.target.ssh_keys.empty()) {
         if (auto written = write_ssh_keys(prepared.target.ssh_keys, shared + "/ssh"); !written) {
             return fail(written.error());

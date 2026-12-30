@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Connects to this system from another network and says what its firewall does with each connection.
+
+    probe-firewall <FILE>
+
+The other network is a network namespace, joined to this one by a cable of its own (veth), so that what comes from
+it goes through the firewall as from another computer. Each line of <FILE> is one probe:
+
+    <SOURCE> <DESTINATION> <PORT>/tcp|<PORT>/udp|<PROTOCOL> [<TIMES>]
+
+The addresses are given to the two ends of the cable. For each probe a line is written: `in`, `refused` (with an
+answer) or `silent` (without one), once for each of <TIMES>. Called by the report that test-root adds; needs root.
+"""
+
+import os
+import socket
+import subprocess
+import sys
+import threading
+
+AWAY = "test-away"
+# at least 8 bytes: the kernel passes on no refusal of a shorter packet
+PROBE = b"probe-firewall"
+
+
+def ip(*arguments):
+    subprocess.run(["ip", *arguments], check=True, stdin=subprocess.DEVNULL)
+
+
+def connect(kind, family, protocol, source, destination, port, inside):
+    """One connection from the other network; `inside` is the socket it would reach, for what has no answer."""
+    with socket.socket(family, kind, protocol) as client:
+        client.settimeout(1)
+        client.bind((source, 0))
+        try:
+            client.connect((destination, port))
+            if kind == socket.SOCK_STREAM:
+                return "in"
+            client.send(PROBE)
+            if inside is not None:
+                # whatever else arrives with this protocol is not the probe
+                while PROBE not in inside.recv(4096):
+                    pass
+                return "in"
+        except TimeoutError:
+            pass
+        except OSError:
+            return "refused"
+        # an answer from the firewall to a datagram is an error of the socket
+        return "refused" if client.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) else "silent"
+
+
+def probe(source, destination, what, times):
+    family = socket.AF_INET6 if ":" in source else socket.AF_INET
+    port, _, name = what.rpartition("/")
+    kinds = {"tcp": socket.SOCK_STREAM, "udp": socket.SOCK_DGRAM}
+    kind = kinds[name] if port else socket.SOCK_RAW
+    protocol = 0 if port else socket.getprotobyname(name)
+    with socket.socket(family, kind, protocol) as server:
+        server.settimeout(1)
+        if kind == socket.SOCK_STREAM:
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            server.bind((destination, int(port or 0)))
+            if kind == socket.SOCK_STREAM:
+                server.listen(64)
+        except OSError:
+            pass  # a service of the system has the port: it answers
+        inside = None if kind == socket.SOCK_STREAM else server
+        outcomes = []
+
+        def away():
+            with open(f"/run/netns/{AWAY}") as namespace:
+                os.setns(namespace.fileno(), os.CLONE_NEWNET)
+            for _ in range(times):
+                outcomes.append(connect(kind, family, protocol, source, destination, int(port or 0), inside))
+
+        thread = threading.Thread(target=away)
+        thread.start()
+        thread.join()
+    print(f"{source} -> {destination} {what}: {' '.join(outcomes)}", flush=True)
+
+
+def main():
+    with open(sys.argv[1]) as file:
+        probes = [line.split() for line in file if line.strip()]
+    ip("netns", "add", AWAY)
+    try:
+        ip("link", "add", "test-near", "type", "veth", "peer", "name", "test-far", "netns", AWAY)
+        ip("link", "set", "test-near", "up")
+        ip("-n", AWAY, "link", "set", "test-far", "up")
+        near = {probe[1] for probe in probes}
+        far = {probe[0] for probe in probes}
+        for here, there, addresses in ((["-n", AWAY], [], far), ([], ["-n", AWAY], near)):
+            device, other = ("test-far", "test-near") if here else ("test-near", "test-far")
+            for address in addresses:
+                v6 = ":" in address
+                ip(*here, "address", "add", f"{address}/{128 if v6 else 32}", "dev", device, *(["nodad"] if v6 else []))
+                ip(*there, "-6" if v6 else "-4", "route", "add", address, "dev", other)
+        for source, destination, what, *times in probes:
+            probe(source, destination, what, int(times[0]) if times else 1)
+    finally:
+        ip("netns", "delete", AWAY)
+
+
+main()
