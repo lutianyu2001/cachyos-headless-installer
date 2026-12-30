@@ -64,6 +64,7 @@ const std::array kFields{
     Field{"ssh_host_keys"sv, &Settings::ssh_host_keys},
     Field{"root_uuid"sv, &Settings::root_uuid},
     Field{"kernel_parameters"sv, &Settings::kernel_parameters},
+    Field{"save_kernel_crash_logs"sv, &Settings::save_kernel_crash_logs},
     Field{"fstab"sv, &Settings::fstab},
 };
 
@@ -472,6 +473,15 @@ auto missing_settings(const Settings& settings) noexcept -> std::vector<std::str
         missing.emplace_back("user_name"sv);
     }
     return missing;
+}
+
+auto kernel_command_line(const Settings& settings) noexcept -> std::string {
+    auto parameters = settings.kernel_parameters;
+    if (settings.save_kernel_crash_logs) {
+        // CachyOS's kernels are built not to write their last messages into the firmware's variables
+        parameters += fmt::format("{}efi_pstore.pstore_disable=0", parameters.empty() ? "" : " ");
+    }
+    return parameters;
 }
 
 auto shortest_passphrase(const Settings& settings) noexcept -> std::size_t {

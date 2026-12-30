@@ -11,6 +11,7 @@
 # the one another system's boot menu has for this CachyOS (a file of /etc/grub.d), with the test disk's UUID put in.
 # With a file <DIR>/firewall-probes it also tries the firewall: a line for each connection from another network, as
 # probe-firewall describes them.
+# With save_kernel_crash_logs = true the machine crashes once, starts again and shows what was saved of the crash.
 # The report service and the menu entry it adds to the test disk are removed again. Reads the settings of the install
 # from <DIR>/test.toml. It opens the installed system in a container that has the tools for every file system,
 # built from the Containerfile beside this file when it is not there (podman).

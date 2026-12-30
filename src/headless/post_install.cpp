@@ -81,8 +81,8 @@ class Setup final {
 
     auto all() -> Result {
         for (const auto step : {&Setup::passwords, &Setup::ssh_host_keys, &Setup::numbers_and_dates, &Setup::directory_modes,
-                 &Setup::firewall, &Setup::login_screen, &Setup::keyboard_variant, &Setup::boot_menu, &Setup::file_systems,
-                 &Setup::rebuild}) {
+                 &Setup::firewall, &Setup::login_screen, &Setup::keyboard_variant, &Setup::kernel_crash_logs,
+                 &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild}) {
             if (auto done = (this->*step)(); !done) {
                 return done;
             }
@@ -377,9 +377,19 @@ class Setup final {
         return vconsole.save() ? Result{} : wrong("could not write \"/etc/vconsole.conf\"");
     }
 
+    // The kernel leaves its last messages in the firmware's variables, for which it gets a parameter with the
+    // others; the service moves them to /var/lib/systemd/pstore at the next start. Arch does not enable it.
+    auto kernel_crash_logs() -> Result {
+        if (!m_settings.save_kernel_crash_logs) {
+            return {};
+        }
+        msg2("kernel crash logs");
+        return in_root({"systemctl", "enable", "systemd-pstore.service"}) ? Result{} : wrong("could not enable `systemd-pstore.service`");
+    }
+
     // adds the kernel parameters to the quoted value of a setting in a file
     auto add_parameters(std::string_view setting, const std::string& file) const -> Result {
-        const auto& parameters = m_settings.kernel_parameters;
+        const auto parameters = kernel_command_line(m_settings);
         if (parameters.empty()) {
             return {};
         }
@@ -401,7 +411,7 @@ class Setup final {
     auto boot_menu() -> Result {
         msg2("boot menu");
         const auto& loader       = m_settings.boot_loader;
-        const auto& parameters   = m_settings.kernel_parameters;
+        const auto parameters    = kernel_command_line(m_settings);
         const auto& first_kernel = m_settings.kernels.front();
         if (loader == "grub"sv) {
             const auto file = m_root + "/etc/default/grub";

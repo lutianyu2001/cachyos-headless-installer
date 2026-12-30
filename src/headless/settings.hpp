@@ -51,6 +51,7 @@ struct Settings {
     std::string ssh_host_keys{};
     std::string root_uuid{};
     std::string kernel_parameters{};
+    bool save_kernel_crash_logs{false};
     std::string fstab{};
 
     // The directory of the file that sets `ssh_host_keys`: files it names are looked up from there.
@@ -75,6 +76,9 @@ struct Settings {
 /// Checks the settings against each other and against what the program can install. Needs every required
 /// setting to have a value.
 [[nodiscard]] auto check_settings(const Settings& settings) noexcept -> std::expected<void, std::string>;
+
+/// What is added to the kernel's command line: `kernel_parameters`, and what other settings need there.
+[[nodiscard]] auto kernel_command_line(const Settings& settings) noexcept -> std::string;
 
 /// The shortest passphrase the root file system's encryption takes.
 [[nodiscard]] auto shortest_passphrase(const Settings& settings) noexcept -> std::size_t;

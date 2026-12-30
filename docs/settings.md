@@ -32,6 +32,7 @@ What is missing of these four is asked for as the install starts, and so are the
 - [Packages](#packages)
 - [SSH Host Keys](#ssh-host-keys)
 - [Kernel Parameters and Other File Systems](#kernel-parameters-and-other-file-systems)
+- [Kernel Crash Logs](#kernel-crash-logs)
 - [Several Settings Files](#several-settings-files)
 
 ## Partitions
@@ -295,6 +296,21 @@ UUID=<UUID> /home btrfs subvol=/@home,defaults,noatime 0 0
 - `kernel_parameters`: added to the kernel's command line.
 - `fstab`: lines added to `/etc/fstab`, for a data disk or a home directory that is kept, whose files have to belong
   to the user id 1000.
+
+## Kernel Crash Logs
+
+```toml
+save_kernel_crash_logs = true
+```
+
+When the kernel crashes, its last messages are kept in the mainboard's firmware, also when the disk is what failed.
+The next start moves them to `/var/lib/systemd/pstore`:
+
+```sh
+sudo find /var/lib/systemd/pstore -name dmesg.txt
+```
+
+A computer that freezes before the kernel can react leaves none. Left out, nothing is kept.
 
 ## Several Settings Files
 

@@ -25,11 +25,6 @@ endif()
 #############################################################################
 
 file(GLOB files unit-*.cpp)
-# the demos of the menus need the menus' sources, which are not built
-list(FILTER files EXCLUDE REGEX "unit-(exec-interactive|proccess-tailing)\\.cpp$")
-
-# Interactive demos
-set(interactive_tests test-exec-interactive test-with-restored-io test-proccess-tailing)
 
 foreach(file ${files})
     get_filename_component(file_basename ${file} NAME_WE)
@@ -46,10 +41,8 @@ foreach(file ${files})
       target_link_libraries(${testcase} PRIVATE cpr::cpr)
     endif()
 
-    if(NOT testcase IN_LIST interactive_tests)
-      add_test(NAME "${testcase}"
-          COMMAND ${testcase} ${DOCTEST_TEST_FILTER} --no-skip
-          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-      )
-    endif()
+    add_test(NAME "${testcase}"
+        COMMAND ${testcase} ${DOCTEST_TEST_FILTER} --no-skip
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
 endforeach()

@@ -8,7 +8,8 @@
 #   test-root add|remove <ROOT_PARTITION>
 # The settings of the install are read from /test/test.toml; with /test/menu-entry, the boot menu also gets the
 # entry another system's boot menu has for this CachyOS, and with /test/firewall-probes the report says what the
-# firewall does with the connections listed there (probe-firewall says how).
+# firewall does with the connections listed there (probe-firewall says how). With save_kernel_crash_logs = true the
+# service crashes the kernel at the first start and reports at the second, with what was saved of the crash.
 set -eu
 action=$1
 part=$2
@@ -20,6 +21,7 @@ setting() {
 ROOT_FILE_SYSTEM=$(setting root_file_system btrfs)
 ENCRYPT_ROOT=$(setting encrypt_root false)
 ENCRYPTION_PASSPHRASE=$(setting encryption_passphrase '')
+SAVE_KERNEL_CRASH_LOGS=$(setting save_kernel_crash_logs false)
 mnt=/mnt
 close() {
   ! mountpoint -q "$mnt" || umount -R "$mnt"
@@ -45,13 +47,20 @@ fi
 unit=$mnt/etc/systemd/system/test-report.service
 wanted=$mnt/etc/systemd/system/multi-user.target.wants/test-report.service
 if [ "$action" = remove ]; then
-  rm -f "$mnt/test-report" "$mnt/test-probe-firewall" "$mnt/test-firewall-probes" "$mnt/boot/grub/custom.cfg" "$unit" "$wanted"
+  rm -f "$mnt/test-crash" "$mnt/test-report" "$mnt/test-probe-firewall" "$mnt/test-firewall-probes" "$mnt/boot/grub/custom.cfg" "$unit" "$wanted"
   exit 0
 fi
 cat > "$mnt/test-report" <<'REPORT'
 #!/bin/sh
 exec > /dev/ttyS0 2>&1
 sleep 25
+if [ -e /test-crash ]; then
+  rm /test-crash
+  sync
+  # start again after the crash
+  echo 3 > /proc/sys/kernel/panic
+  echo c > /proc/sysrq-trigger
+fi
 echo REPORT-BEGIN
 uname -r
 for dir in / /home /swap /boot /boot/efi /var/tmp /var/log; do
@@ -91,6 +100,14 @@ grep -sv '^#' /etc/default/limine | grep .
 grep -sE '^(default_entry|timeout|/|  *//)' /boot/limine.conf | head -n 20
 zpool status -x 2> /dev/null; zfs list -o name,mountpoint,encryption 2> /dev/null
 ls /usr/share/wayland-sessions /usr/share/xsessions 2> /dev/null
+echo "systemd-pstore: $(systemctl is-enabled systemd-pstore.service)"
+find /var/lib/systemd/pstore -name dmesg.txt -size +0 -exec grep -h 'sysrq: Trigger a crash\|Kernel panic' {} +
+# the directory names a deleted variable until the next start: only what can be read is there
+left=0
+for file in /sys/firmware/efi/efivars/dump-type*; do
+  [ "$(head -c 1 "$file" 2> /dev/null | wc -c)" = 0 ] || left=$((left + 1))
+done
+echo "left in the firmware: $left, named: $(find /sys/firmware/efi/efivars -name 'dump-type*' | wc -l)"
 systemctl is-system-running
 systemctl --failed --no-legend --plain
 systemctl is-active display-manager ly@tty2 NetworkManager cups.socket
@@ -115,6 +132,7 @@ journalctl -b -p err --no-pager -o cat | sort | uniq -c | sort -rn | head -n 15
 echo REPORT-END
 REPORT
 chmod +x "$mnt/test-report"
+[ "$SAVE_KERNEL_CRASH_LOGS" = false ] || touch "$mnt/test-crash"
 if [ -e /test/firewall-probes ]; then
   cp /test/firewall-probes "$mnt/test-firewall-probes"
   cp /work/probe-firewall "$mnt/test-probe-firewall"

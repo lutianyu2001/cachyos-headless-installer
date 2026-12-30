@@ -128,6 +128,19 @@ keys/host-keys
             CHECK(settings.error().contains(" takes "));
         }
     }
+    SECTION("kernel crash logs")
+    {
+        const auto command_line = [](std::string_view lines) {
+            const File file{lines};
+            const auto settings = headless::load_settings(file.path());
+            REQUIRE(settings.has_value());
+            return headless::kernel_command_line(*settings);
+        };
+        CHECK(command_line("").empty());
+        CHECK(command_line("kernel_parameters = \"quiet\"") == "quiet");
+        CHECK(command_line("save_kernel_crash_logs = true") == "efi_pstore.pstore_disable=0");
+        CHECK(command_line("save_kernel_crash_logs = true\nkernel_parameters = \"a=1 b\"") == "a=1 b efi_pstore.pstore_disable=0");
+    }
     SECTION("the firewall")
     {
         const File file{std::string{kSmallest} + R"(

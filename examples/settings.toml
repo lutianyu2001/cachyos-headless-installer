@@ -113,6 +113,10 @@ ssh_host_keys = ""
 root_uuid = ""
 # added to the kernel's command line, for hardware that does not start without them
 kernel_parameters = ""
+# `true`: when the kernel crashes, its last messages are kept in the mainboard's firmware, and the next start moves
+# them to /var/lib/systemd/pstore, so that they are there also when the disk failed. A computer that freezes at
+# once leaves none.
+save_kernel_crash_logs = false
 # Lines added to /etc/fstab, for file systems that exist already: a home directory that is kept, a data disk.
 # Their directories are made. The first user has the id 1000.
 fstab = ""

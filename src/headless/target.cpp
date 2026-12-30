@@ -374,6 +374,9 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
             msg2(fmt::format("  refuses: {}", describe(rule)));
         }
     }
+    if (settings.save_kernel_crash_logs) {
+        msg2("kernel crash logs: kept in the firmware's memory, saved to the disk at the next start");
+    }
     if (!target.ssh_keys.empty()) {
         msg2(fmt::format("SSH host keys: the {} given", count(target.ssh_keys, "-----BEGIN "sv)));
     }

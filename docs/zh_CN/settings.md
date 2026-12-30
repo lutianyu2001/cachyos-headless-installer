@@ -29,6 +29,7 @@ user_name = "<USER_NAME>"
 - [软件包](#软件包)
 - [SSH 主机密钥](#ssh-主机密钥)
 - [内核参数与其他文件系统](#内核参数与其他文件系统)
+- [内核崩溃日志](#内核崩溃日志)
 - [多个设置文件](#多个设置文件)
 
 ## 分区
@@ -286,6 +287,21 @@ UUID=<UUID> /home btrfs subvol=/@home,defaults,noatime 0 0
 
 - `kernel_parameters`：这些参数会添加到内核命令行中。
 - `fstab`：这些行会添加到 `/etc/fstab`，用于挂载数据盘或需要保留的家目录。保留的家目录中，文件必须属于 ID 为 1000 的用户。
+
+## 内核崩溃日志
+
+```toml
+save_kernel_crash_logs = true
+```
+
+内核崩溃时，其最后的消息会保留在主板的固件中，即使故障出在磁盘上也是如此。
+下一次启动时，这些消息会被移到 `/var/lib/systemd/pstore`：
+
+```sh
+sudo find /var/lib/systemd/pstore -name dmesg.txt
+```
+
+如果计算机在内核来得及响应之前就完全卡死，则不会留下日志。省略此设置时，不保留任何日志。
 
 ## 多个设置文件
 
