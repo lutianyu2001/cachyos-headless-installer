@@ -5,6 +5,7 @@
 </p>
 
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Release](https://img.shields.io/github/v/release/lutianyu2001/cachyos-headless-installer)](https://github.com/lutianyu2001/cachyos-headless-installer/releases)
 
 一个工具，可在运行中的 Linux 系统或 Live 系统上运行，能以无人值守的方式将干净的 CachyOS 安装到一个现有分区上。
 

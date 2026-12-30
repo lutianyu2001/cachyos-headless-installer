@@ -5,6 +5,7 @@
 </p>
 
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Release](https://img.shields.io/github/v/release/lutianyu2001/cachyos-headless-installer)](https://github.com/lutianyu2001/cachyos-headless-installer/releases)
 
 A utility that installs a clean CachyOS onto one existing partition, unattended, from a running Linux system or a
 live one.
