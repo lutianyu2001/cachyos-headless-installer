@@ -96,8 +96,7 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
 ```
 
 - `<SETTINGS>` **[Required]**
-    - The settings of the install, a TOML file: a copy of [`examples/settings.toml`](examples/settings.toml), which
-      explains each setting
+    - The settings of the install, a TOML file: see [Settings](#settings)
 - `--check`
     - Checks the settings and the partitions and shows the plan; changes nothing
 - `--yes`
@@ -129,6 +128,7 @@ again the same way.
 
 ## Settings
 
+Start from a copy of [`examples/settings.toml`](examples/settings.toml).
 [`examples/reuse-existing-system.toml`](examples/reuse-existing-system.toml) is a filled-in file: CachyOS beside an existing
 Linux, whose home directory, swap file and SSH host keys it uses too.
 
@@ -143,28 +143,8 @@ Linux, whose home directory, swap file and SSH host keys it uses too.
 | `firewall` | `ufw`, `firewalld`, `none` |
 | `firewall_incoming` | `deny` (connections that no rule is about are refused), `allow` |
 
-Further settings add or leave out packages, keep the SSH host keys, add kernel parameters and add lines to
-`/etc/fstab`, for a home directory that is kept.
-
-The firewall's rules name ports or protocols, and may limit them to some addresses:
-
-```toml
-firewall_allow = [
-  "22/tcp",
-  { name = "database", description = "For the home network", ports = "5432/tcp", from = "192.168.0.0/24" },
-]
-firewall_deny = [{ ports = "445/tcp", reject = true }]
-```
-
-A settings file can take its values from others:
-
-```toml
-extends = ["laptop.toml", "common.toml"]
-host_name = "cachy"
-```
-
-Its own values replace theirs, and those of `laptop.toml` replace those of `common.toml`. Each file is named from
-where the file that extends it is.
+[`docs/settings.md`](docs/settings.md) explains every setting with examples: the firewall's rules, packages, SSH host
+keys, a home directory that is kept, and settings shared by several files.
 
 ## Testing
 

@@ -75,6 +75,8 @@ firewall = "ufw"
 firewall_incoming = "deny"
 # What is let in: a port (`"22/tcp"`), a range of them (`"8000-8100/udp"`), or a rule in braces, on one line:
 #   { name = "web", description = "The test server", ports = ["80/tcp", "3000-3999/tcp"], from = "192.168.0.0/24" }
+#   { ports = "6000/tcp", to = "192.168.0.5", limit = true }
+#   { protocols = ["esp", "ah"] }
 # A rule has any of these; a list with one entry may do without its brackets:
 #   ports        as above
 #   protocols    those without ports: with `ufw` `ah`, `esp`, `gre`, `vrrp`, `igmp` and `ipv6`, with `firewalld` any in
@@ -84,7 +86,8 @@ firewall_incoming = "deny"
 #   limit        with `ufw` `true`: 5 connections in 30 seconds from one address, more are refused; with `firewalld` how
 #                many connections there may be from all addresses together, such as `"10/m"` (`s`, `m`, `h` or `d`);
 #                5 may come at once
-#   name         letters, digits, "-" and "_": the firewall lists the rule under it
+#   name         letters, digits, "-" and "_": the firewall lists the rule under it; not the name of a service it
+#                knows already, such as "ssh"
 #   description  goes with the name
 firewall_allow = []
 # What is refused, written the same way. A rule here has no `limit` and may have `reject = true`: the other computer

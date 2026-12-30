@@ -93,7 +93,7 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
 ```
 
 - `<SETTINGS>` **[必填]**
-    - 安装设置保存在一个 TOML 文件中。可使用 [`examples/settings.toml`](../examples/settings.toml) 的副本，其中对每项设置都有说明
+    - 安装设置保存在一个 TOML 文件中。参见[设置](#设置)
 - `--check`
     - 检查设置和分区，显示安装计划，不做任何改动
 - `--yes`
@@ -123,39 +123,21 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
 
 ## 设置
 
-[`examples/reuse-existing-system.toml`](../examples/reuse-existing-system.toml) 是一份填写完整的文件，CachyOS 与已有的 Linux 系统并存，并复用其家目录、swap 文件和 SSH 主机密钥。
+先复制一份 [`examples/settings.toml`](../examples/settings.toml)，再在副本中填写。
+[`examples/reuse-existing-system.toml`](../examples/reuse-existing-system.toml) 则是一份填写完整的文件：CachyOS 与已有的 Linux 系统并存，并复用其家目录、swap 文件和 SSH 主机密钥。
 
-| 设置 | 选项 |
+| 设置项 | 可选值 |
 |-|-|
-| `desktop` | `kde`、`xfce`、`gnome`、`cinnamon`、`mate`、`lxqt`、`lxde`、`budgie`、`ukui`、`cosmic`、`hyprland`、`niri`、`mangowm`、`sway`、`wayfire`、`i3wm`、`qtile`、`bspwm`、`openbox`、`none` |
-| `boot_loader` | `grub`、`systemd-boot`、`refind`、`limine` |
-| `root_file_system` | `btrfs`、`xfs`、`ext4`、`f2fs`、`zfs` |
-| `encrypt_root` | `true`、`false` |
-| `kernels` | CachyOS 的一个或多个内核 |
-| `boot_entry` | `last`（计算机仍会启动它当前启动的系统）、`first`、`none` |
-| `firewall` | `ufw`、`firewalld`、`none` |
-| `firewall_incoming` | `deny`（拦截没有规则涉及的连接）、`allow` |
+| `desktop` | `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`, `niri`, `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm`, `openbox`, `none` |
+| `boot_loader` | `grub`, `systemd-boot`, `refind`, `limine` |
+| `root_file_system` | `btrfs`, `xfs`, `ext4`, `f2fs`, `zfs` |
+| `encrypt_root` | `true`, `false` |
+| `kernels` | 一个或多个 CachyOS 内核 |
+| `boot_entry` | `last`（计算机继续启动当前所启动的系统）、`first`、`none` |
+| `firewall` | `ufw`, `firewalld`, `none` |
+| `firewall_incoming` | `deny`（没有任何规则涉及的连接会被拒绝）、`allow` |
 
-此外，还有一些设置可以添加或略去软件包、保留 SSH 主机密钥、添加内核参数，并为要保留的 home 目录向 `/etc/fstab` 添加条目。
-
-防火墙规则按端口或协议编写，还可以限定只对某些地址生效：
-
-```toml
-firewall_allow = [
-  "22/tcp",
-  { name = "database", description = "For the home network", ports = "5432/tcp", from = "192.168.0.0/24" },
-]
-firewall_deny = [{ ports = "445/tcp", reject = true }]
-```
-
-设置文件可以从其他文件取值：
-
-```toml
-extends = ["laptop.toml", "common.toml"]
-host_name = "cachy"
-```
-
-该设置文件自身的值会覆盖其引用的其他文件中的值；在 `laptop.toml` 和 `common.toml` 中，前者的值会覆盖后者的值。每个文件的路径都相对于引用它的文件所在的位置解析。
+[`docs/zh_CN/settings.md`](../docs/zh_CN/settings.md) 通过示例说明了每一项设置，包括防火墙规则、软件包、SSH 主机密钥、需要保留的家目录，以及如何在多个设置文件之间共用设置。
 
 ## 测试
 
