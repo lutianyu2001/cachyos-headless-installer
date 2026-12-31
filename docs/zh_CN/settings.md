@@ -29,6 +29,7 @@ user_name = "<USER_NAME>"
 - [软件包](#软件包)
 - [SSH 主机密钥](#ssh-主机密钥)
 - [内核参数与其他文件系统](#内核参数与其他文件系统)
+- [系统日志](#系统日志)
 - [内核崩溃日志](#内核崩溃日志)
 - [多个设置文件](#多个设置文件)
 
@@ -298,6 +299,14 @@ UUID=<UUID> /home btrfs subvol=/@home,defaults,noatime 0 0
 
 - `kernel_parameters`：这些参数会添加到内核命令行中。
 - `fstab`：这些行会添加到 `/etc/fstab`，用于挂载数据盘或需要保留的家目录。保留的家目录中，文件必须属于 ID 为 1000 的用户。
+
+## 系统日志
+
+```toml
+system_log_max_size = "8G"
+```
+
+系统日志（可通过 `journalctl` 查看）最多可以占用多少磁盘空间，超出后会删除最早的记录。`M` 表示 MiB，`G` 表示 GiB。省略此设置时，采用 CachyOS 设定的 50 MiB。
 
 ## 内核崩溃日志
 

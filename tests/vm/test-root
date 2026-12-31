@@ -101,6 +101,7 @@ grep -sv '^#' /etc/default/limine | grep .
 grep -sE '^(default_entry|timeout|/|  *//)' /boot/limine.conf | head -n 20
 zpool status -x 2> /dev/null; zfs list -o name,mountpoint,encryption 2> /dev/null
 ls /usr/share/wayland-sessions /usr/share/xsessions 2> /dev/null
+journalctl -b -o cat -u systemd-journald | grep '^System Journal' | tail -n 1
 echo "systemd-pstore: $(systemctl is-enabled systemd-pstore.service)"
 find /var/lib/systemd/pstore -name dmesg.txt -size +0 -exec grep -h 'sysrq: Trigger a crash\|Kernel panic' {} +
 # the directory names a deleted variable until the next start: only what can be read is there

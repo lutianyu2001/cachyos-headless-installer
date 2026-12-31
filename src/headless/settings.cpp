@@ -65,6 +65,7 @@ const std::array kFields{
     Field{"ssh_host_keys"sv, &Settings::ssh_host_keys},
     Field{"root_uuid"sv, &Settings::root_uuid},
     Field{"kernel_parameters"sv, &Settings::kernel_parameters},
+    Field{"system_log_max_size"sv, &Settings::system_log_max_size},
     Field{"save_kernel_crash_logs"sv, &Settings::save_kernel_crash_logs},
     Field{"fstab"sv, &Settings::fstab},
 };
@@ -101,6 +102,15 @@ constexpr auto lower(char ch) -> bool { return ch >= 'a' && ch <= 'z'; }
 constexpr auto upper(char ch) -> bool { return ch >= 'A' && ch <= 'Z'; }
 constexpr auto digit(char ch) -> bool { return ch >= '0' && ch <= '9'; }
 constexpr auto word(char ch) -> bool { return lower(ch) || upper(ch) || digit(ch) || ch == '_' || ch == '-'; }
+
+// A size as journald takes it, which passes over one it cannot read: `500M` or `8G`, powers of 1,024.
+constexpr auto log_size(std::string_view value) -> bool {
+    if (value.size() < 2 || value.size() > 7 || value.front() == '0' || (value.back() != 'M' && value.back() != 'G')) {
+        return false;
+    }
+    value.remove_suffix(1);
+    return std::ranges::all_of(value, digit);
+}
 
 // what a value of the wrong kind should have been
 struct Expected {
@@ -584,6 +594,9 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
                     packages == &settings.additional_packages ? "additional_packages" : "excluded_packages", name));
             }
         }
+    }
+    if (const auto& size = settings.system_log_max_size; !size.empty() && !log_size(size)) {
+        return wrong(fmt::format("`system_log_max_size`: a size such as `500M` or `8G`, not \"{}\"", size));
     }
     std::error_code failed{};
     if (fs::is_directory("/usr/share/zoneinfo", failed) && !fs::is_regular_file(fs::path{"/usr/share/zoneinfo"} / settings.timezone, failed)) {

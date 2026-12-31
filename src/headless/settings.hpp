@@ -52,6 +52,7 @@ struct Settings {
     std::string ssh_host_keys{};
     std::string root_uuid{};
     std::string kernel_parameters{};
+    std::string system_log_max_size{};
     bool save_kernel_crash_logs{false};
     std::string fstab{};
 

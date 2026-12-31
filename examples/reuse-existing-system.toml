@@ -38,6 +38,8 @@ excluded_packages = ["cachyos-fish-config"]
 ssh_host_keys = "ssh-host-keys"
 # for a mainboard on which the graphics card does not come up without them
 kernel_parameters = "pci=realloc pcie_ports=native"
+# the system log goes further back than CachyOS's 50 MiB
+system_log_max_size = "8G"
 # what the kernel said last before a crash is there after the next start
 save_kernel_crash_logs = true
 # The home directory and the swap file of the existing system, as its own /etc/fstab has them: here two subvolumes

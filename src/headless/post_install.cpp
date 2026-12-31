@@ -82,8 +82,8 @@ class Setup final {
 
     auto all() -> Result {
         for (const auto step : {&Setup::passwords, &Setup::ssh_host_keys, &Setup::numbers_and_dates, &Setup::directory_modes,
-                 &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard_variant, &Setup::kernel_crash_logs,
-                 &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers}) {
+                 &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard_variant, &Setup::system_log,
+                 &Setup::kernel_crash_logs, &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers}) {
             if (auto done = (this->*step)(); !done) {
                 return done;
             }
@@ -433,6 +433,23 @@ class Setup final {
         vconsole.lines.push_back(fmt::format("XKBLAYOUT={}", m_settings.keymap));
         vconsole.lines.push_back(fmt::format("XKBVARIANT={}", variant));
         return vconsole.save() ? Result{} : wrong("could not write \"/etc/vconsole.conf\"");
+    }
+
+    // CachyOS sets a size of its own in /usr/lib/systemd/journald.conf.d/00-journal-size.conf; of the files that set
+    // one, the last by name counts.
+    auto system_log() -> Result {
+        const auto& size = m_settings.system_log_max_size;
+        if (size.empty()) {
+            return {};
+        }
+        msg2(fmt::format("system log: at most {}", size));
+        const auto directory = "/etc/systemd/journald.conf.d"s;
+        const auto file      = directory + "/90-max-size.conf";
+        std::error_code failed{};
+        fs::create_directories(m_root + directory, failed);
+        return write_file(m_root + file, fmt::format("[Journal]\nSystemMaxUse={}\n", size))
+            ? Result{}
+            : wrong(fmt::format("could not write \"{}\"", file));
     }
 
     // The kernel leaves its last messages in the firmware's variables, for which it gets a parameter with the

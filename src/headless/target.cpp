@@ -387,6 +387,9 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
             msg2(fmt::format("  refuses: {}", describe(rule)));
         }
     }
+    if (!settings.system_log_max_size.empty()) {
+        msg2(fmt::format("system log: at most {}", settings.system_log_max_size));
+    }
     if (settings.save_kernel_crash_logs) {
         msg2("kernel crash logs: kept in the firmware's memory, saved to the disk at the next start");
     }

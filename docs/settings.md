@@ -32,6 +32,7 @@ What is missing of these four is asked for as the install starts, and so are the
 - [Packages](#packages)
 - [SSH Host Keys](#ssh-host-keys)
 - [Kernel Parameters and Other File Systems](#kernel-parameters-and-other-file-systems)
+- [System Log](#system-log)
 - [Kernel Crash Logs](#kernel-crash-logs)
 - [Several Settings Files](#several-settings-files)
 
@@ -308,6 +309,15 @@ UUID=<UUID> /home btrfs subvol=/@home,defaults,noatime 0 0
 - `kernel_parameters`: added to the kernel's command line.
 - `fstab`: lines added to `/etc/fstab`, for a data disk or a home directory that is kept, whose files have to belong
   to the user id 1000.
+
+## System Log
+
+```toml
+system_log_max_size = "8G"
+```
+
+How much of the disk the system log, which `journalctl` shows, may take before its oldest entries are deleted. `M`
+stands for MiB, `G` for GiB. Left out, it is what CachyOS sets, 50 MiB.
 
 ## Kernel Crash Logs
 

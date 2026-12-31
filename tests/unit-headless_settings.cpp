@@ -14,6 +14,8 @@
 #include <string>
 #include <string_view>
 
+#include <fmt/format.h>
+
 using namespace std::string_literals;
 using namespace std::string_view_literals;
 
@@ -204,6 +206,17 @@ TEST_CASE("`desktop` names one desktop or several")
     CHECK(desktops("[\"kde\", \"xfce\"]") == std::vector{"kde"s, "xfce"s});
     CHECK(desktops("true").front().contains("`desktop` takes a string in quotes, or a list of them"));
     CHECK(desktops("[1]").front().contains("`desktop` takes a string in quotes, or a list of them"));
+}
+
+TEST_CASE("the largest size of the system log")
+{
+    const auto problem = [](std::string_view value) { return checked(fmt::format("system_log_max_size = \"{}\"\n", value)); };
+    for (const auto* size : {"", "8G", "500M", "999999M"}) {
+        CHECK(problem(size).empty());
+    }
+    for (const auto* size : {"8", "G", "0G", "08G", "8 G", "8GB", "8GiB", "8g", "-8G", "1.5G", "9999999M", "8G\\nStorage=none"}) {
+        CHECK(problem(size).contains("`system_log_max_size`"));
+    }
 }
 
 TEST_CASE("a settings file extends others")
