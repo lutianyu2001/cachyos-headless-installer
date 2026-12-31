@@ -359,7 +359,12 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     for (const auto& kernel : settings.kernels) {
         kernels += fmt::format("{}{}", kernels.empty() ? "" : ", ", kernel);
     }
-    msg2(fmt::format("the system: desktop {}, {}, {}, {}, host {}, user {} ({})", settings.desktop, kernels,
+    auto desktops = settings.desktops.front();
+    for (std::size_t i = 1; i < settings.desktops.size(); ++i) {
+        desktops += fmt::format("{}{}", i == 1 ? " (at first; also " : ", ", settings.desktops[i]);
+    }
+    desktops += settings.desktops.size() > 1 ? ")" : "";
+    msg2(fmt::format("the system: desktop {}, {}, {}, {}, host {}, user {} ({})", desktops, kernels,
         settings.locale, settings.timezone, settings.host_name, settings.user_name, settings.user_shell));
     const auto& firewall = settings.firewall;
     if (firewall.program == "none"sv) {

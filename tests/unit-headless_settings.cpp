@@ -87,7 +87,7 @@ TEST_CASE("a settings file is read")
         REQUIRE(settings.has_value());
         CHECK(settings->root == "PARTUUID=0a1b2c3d-0001-4000-8000-000000000001");
         CHECK(settings->esp == "/dev/vda1");
-        CHECK(settings->desktop == "kde");
+        CHECK(settings->desktops == std::vector{"kde"s});
         CHECK(settings->boot_loader == "grub");
         CHECK(settings->root_file_system == "btrfs");
         CHECK(settings->kernels == std::vector{"linux-cachyos"s});
@@ -193,6 +193,19 @@ firewall_deny = [{ ports = "445/tcp", reject = true }]
     }
 }
 
+TEST_CASE("`desktop` names one desktop or several")
+{
+    const auto desktops = [](const std::string& value) {
+        const File file{std::string{kSmallest} + "desktop = " + value + "\n"};
+        const auto settings = headless::load_settings(file.path());
+        return settings ? settings->desktops : std::vector{settings.error()};
+    };
+    CHECK(desktops("\"xfce\"") == std::vector{"xfce"s});
+    CHECK(desktops("[\"kde\", \"xfce\"]") == std::vector{"kde"s, "xfce"s});
+    CHECK(desktops("true").front().contains("`desktop` takes a string in quotes, or a list of them"));
+    CHECK(desktops("[1]").front().contains("`desktop` takes a string in quotes, or a list of them"));
+}
+
 TEST_CASE("a settings file extends others")
 {
     const Directory directory{};
@@ -203,7 +216,7 @@ TEST_CASE("a settings file extends others")
         const auto given = directory.file("pc.toml", "extends = \"common.toml\"\nkeymap = \"fr\"\nkernels = [\"linux-cachyos-bore\"]\n");
         const auto settings = headless::load_settings(given);
         REQUIRE(settings.has_value());
-        CHECK(settings->desktop == "gnome");
+        CHECK(settings->desktops == std::vector{"gnome"s});
         CHECK(settings->keymap == "fr");
         // a list is replaced whole
         CHECK(settings->kernels == std::vector{"linux-cachyos-bore"s});
@@ -219,7 +232,7 @@ TEST_CASE("a settings file extends others")
         directory.file("locale/german.toml", "keymap = \"de\"\nlocale = \"de_DE.UTF-8\"\n");
         const auto settings = headless::load_settings(directory.file("devices/pc.toml", "extends = \"../shared/common.toml\"\n"));
         REQUIRE(settings.has_value());
-        CHECK(settings->desktop == "xfce");
+        CHECK(settings->desktops == std::vector{"xfce"s});
         CHECK(settings->locale == "de_DE.UTF-8");
         CHECK(settings->files.size() == 3);
     }
@@ -232,7 +245,7 @@ TEST_CASE("a settings file extends others")
         const auto settings = headless::load_settings(directory.file("both.toml", "extends = [\"laptop.toml\", \"server.toml\"]\n"));
         REQUIRE(settings.has_value());
         CHECK(settings->host_name == "laptop");
-        CHECK(settings->desktop == "kde");
+        CHECK(settings->desktops == std::vector{"kde"s});
         CHECK(settings->user_shell == "/usr/bin/zsh");
         CHECK(settings->timezone == "Europe/Berlin");
         REQUIRE(settings->files.size() == 4);
@@ -311,6 +324,11 @@ TEST_CASE("settings are checked")
     {
         CHECK(checked("").empty());
         CHECK(checked("desktop = \"plasma\"").contains("`desktop`"));
+        CHECK(checked("desktop = [\"kde\", \"plasma\"]").contains("`desktop`"));
+        CHECK(checked("desktop = []").contains("`desktop`"));
+        CHECK(checked("desktop = [\"kde\", \"kde\"]").contains("[\"kde\", \"xfce\"], [\"xfce\", \"kde\"]"));
+        CHECK(checked("desktop = [\"kde\", \"none\"]").contains("together there are"));
+        CHECK(checked("desktop = [\"kde\", \"xfce\"]").empty());
         CHECK(checked("boot_loader = \"lilo\"").contains("`boot_loader`"));
         CHECK(checked("root_file_system = \"ntfs\"").contains("`root_file_system`"));
         CHECK(checked("user_shell = \"/bin/sh\"").contains("`user_shell`"));
@@ -327,6 +345,9 @@ TEST_CASE("settings are checked")
     {
         CHECK(checked("autologin = true\ndesktop = \"none\"").contains("`autologin`"));
         CHECK(checked("autologin = true\ndesktop = \"cosmic\"").contains("`autologin`"));
+        // the first desktop brings the login screen
+        CHECK(checked("autologin = true\ndesktop = [\"cosmic\", \"kde\"]").contains("`autologin`"));
+        CHECK(checked("autologin = true\ndesktop = [\"kde\", \"cosmic\"]").empty());
         CHECK(checked("root_file_system = \"zfs\"\nencrypt_root = true").contains("GRUB"));
         CHECK(checked("root_file_system = \"zfs\"\nboot_loader = \"limine\"\nencrypt_root = true").empty());
         CHECK(checked("root_file_system = \"zfs\"\nroot_uuid = \"0a1b2c3d-0001-4000-8000-000000000001\"").contains("`root_uuid`"));

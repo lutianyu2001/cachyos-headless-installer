@@ -81,7 +81,7 @@ class Setup final {
 
     auto all() -> Result {
         for (const auto step : {&Setup::passwords, &Setup::ssh_host_keys, &Setup::numbers_and_dates, &Setup::directory_modes,
-                 &Setup::firewall, &Setup::login_screen, &Setup::keyboard_variant, &Setup::kernel_crash_logs,
+                 &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard_variant, &Setup::kernel_crash_logs,
                  &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild}) {
             if (auto done = (this->*step)(); !done) {
                 return done;
@@ -237,14 +237,14 @@ class Setup final {
         return {};
     }
 
-    // The session a login screen starts when it logs the user in by itself: the one named as the desktop, else
-    // one whose name starts with the desktop's (budgie-desktop) or starts it (i3 for `i3wm`), else the first
+    // The session of the first desktop, which a login screen starts with: the one named as the desktop, else
+    // one whose name starts with the desktop's or starts it (i3 for `i3wm`), else the first
     // there is.
     auto session() const noexcept -> std::string {
         auto sessions      = names_in(m_root + "/usr/share/xsessions", ".desktop"sv);
         const auto wayland = names_in(m_root + "/usr/share/wayland-sessions", ".desktop"sv);
         sessions.insert(sessions.end(), wayland.begin(), wayland.end());
-        const auto& desktop = m_settings.desktop;
+        const auto& desktop = m_settings.desktops.front();
         std::string starts{};
         std::string inside{};
         for (const auto& name : sessions) {
@@ -271,6 +271,7 @@ class Setup final {
     auto login_screen() -> Result {
         std::error_code failed{};
         const auto to_start = session();
+        const bool several  = m_settings.desktops.size() > 1;
 
         // LightDM starts its GTK greeter unless it is told another one; a desktop that comes with another one
         // (Openbox) would have no login screen. The graphical installer names the installed greeter the same way.
@@ -302,6 +303,15 @@ class Setup final {
                 const auto user = *by_itself;
                 std::erase_if(conf.lines, [](const std::string& line) { return line.starts_with("autologin-session="sv); });
                 conf.lines.insert(std::ranges::find(conf.lines, user) + 1, fmt::format("autologin-session={}", to_start));
+            }
+            // the one it offers a user who has not logged in yet
+            if (several && !to_start.empty()) {
+                std::erase_if(conf.lines, [](const std::string& line) { return line.starts_with("user-session="sv); });
+                const auto seat = std::ranges::find(conf.lines, "[Seat:*]"s);
+                if (seat == conf.lines.end()) {
+                    return wrong("could not name the first desktop in \"/etc/lightdm/lightdm.conf\"");
+                }
+                conf.lines.insert(seat + 1, fmt::format("user-session={}", to_start));
             }
             if (!conf.save()) {
                 return wrong("could not write \"/etc/lightdm/lightdm.conf\"");
@@ -335,6 +345,53 @@ class Setup final {
                 if (!conf.has(user) || !conf.has(what) || !conf.save()) {
                     return wrong("could not set the automatic login in \"/etc/ly/config.ini\"");
                 }
+            }
+        }
+        return {};
+    }
+
+    // A login screen offers the session of the last login. Before the first one that is the first desktop's: LightDM
+    // has a setting for it (`login_screen`), Plasma's login manager puts Plasma first and GDM GNOME, and for the
+    // others it is written down as the session of a last login.
+    auto first_session() -> Result {
+        const auto name = session();
+        if (m_settings.desktops.size() < 2 || name.empty()) {
+            return {};
+        }
+        std::error_code failed{};
+        const auto wayland  = fmt::format("/usr/share/wayland-sessions/{}.desktop", name);
+        const auto x11      = fmt::format("/usr/share/xsessions/{}.desktop", name);
+        const auto file     = fs::is_regular_file(m_root + x11, failed) ? x11 : wayland;
+        const auto& user    = m_settings.user_name;
+        const auto enabled  = fs::read_symlink(m_root + "/etc/systemd/system/display-manager.service", failed).filename().string();
+        if (enabled == "sddm.service"sv) {
+            const auto state = "/var/lib/sddm/state.conf"s;
+            if (!in_root({"install", "-d", "-m", "750", "-o", "sddm", "-g", "sddm", "/var/lib/sddm"})
+                || !write_file(m_root + state, fmt::format("[Last]\nSession={}\nUser={}\n", file, user))
+                || !in_root({"chown", "sddm:sddm", state})) {
+                return wrong(fmt::format("could not name the first desktop in \"{}\"", state));
+            }
+        } else if (enabled == "cosmic-greeter.service"sv) {
+            std::string id{};
+            for (const auto line : lines_of(read_file(m_root + "/etc/passwd"))) {
+                if (line.starts_with(fmt::format("{}:", user))) {
+                    const auto rest = line.substr(line.find(':', user.size() + 1) + 1);
+                    id = rest.substr(0, rest.find(':'));
+                }
+            }
+            // it goes by the name the session shows
+            std::string shown{};
+            for (const auto line : lines_of(read_file(m_root + file))) {
+                if (shown.empty() && line.starts_with("Name="sv)) {
+                    shown = trimmed(line.substr("Name="sv.size()));
+                }
+            }
+            const auto home  = "/var/lib/cosmic-greeter"s;
+            const auto state = home + "/.config/cosmic/com.system76.CosmicGreeter/v1";
+            if (id.empty() || shown.empty() || !in_root({"install", "-d", "-m", "750", home}) || !in_root({"mkdir", "-p", state})
+                || !write_file(m_root + state + "/users", fmt::format("{{{0}: (uid: {0}, last_session: Some(\"{1}\"))}}\n", id, shown))
+                || !in_root({"chown", "-R", "cosmic-greeter:cosmic-greeter", home})) {
+                return wrong(fmt::format("could not name the first desktop in \"{}/users\"", state));
             }
         }
         return {};

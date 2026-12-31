@@ -20,13 +20,40 @@ namespace headless {
 [[nodiscard]] auto desktop_group(std::string_view desktop) noexcept -> std::string_view;
 
 /// The packages of the graphical installer's groups (the text of its `netinstall.yaml`) that it would install:
-/// the groups it chooses by itself, the one of the desktop, and the `additional` ones. Sorted, each once.
-[[nodiscard]] auto group_packages(std::string_view groups_yaml, std::string_view desktop_group,
+/// the groups it chooses by itself, those of the desktops, and the `additional` ones. Sorted, each once.
+[[nodiscard]] auto group_packages(std::string_view groups_yaml, const std::vector<std::string>& desktops,
     const std::vector<std::string>& additional) noexcept -> std::expected<std::vector<std::string>, std::string>;
 
 /// What of the installer's lists (the text of its `net-profiles.toml`) is installed as it is: its lists for
-/// every system and the one of the desktop.
-[[nodiscard]] auto listed_packages(std::string_view profiles, std::string_view desktop) noexcept -> std::string;
+/// every system and those of the desktops.
+[[nodiscard]] auto listed_packages(std::string_view profiles, const std::vector<std::string>& desktops) noexcept -> std::string;
+
+/// The packages one desktop has in both lists. Sorted, each once.
+[[nodiscard]] auto desktop_packages(std::string_view profiles, std::string_view groups_yaml, std::string_view desktop) noexcept
+    -> std::vector<std::string>;
+
+/// What pacman knows about a package; versions are left out.
+struct PackageInfo {
+    std::string name{};
+    std::vector<std::string> provides{};
+    std::vector<std::string> conflicts{};
+    std::vector<std::string> depends{};
+};
+
+/// The packages described in what `pacman -Si` prints.
+[[nodiscard]] auto package_infos(std::string_view description) noexcept -> std::vector<PackageInfo>;
+
+/// What several desktops' packages change to be installed together.
+struct Together {
+    std::vector<std::string> left_out{};
+    std::vector<std::string> added{};
+};
+
+/// Fits the packages of several desktops together, the first desktop's staying as they are: a later one goes
+/// without its login manager, and has in place of a package that conflicts with an earlier desktop's (CachyOS's
+/// settings for a desktop do) the packages that one depends on.
+[[nodiscard]] auto fit_together(const std::vector<std::vector<std::string>>& desktops, const std::vector<PackageInfo>& infos) noexcept
+    -> Together;
 
 /// Adds packages to the installer's list for desktop systems.
 [[nodiscard]] auto add_packages(std::string_view profiles, const std::vector<std::string>& packages) noexcept

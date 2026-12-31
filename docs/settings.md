@@ -66,7 +66,7 @@ user_shell = "/usr/bin/zsh"
 | `full_name` | the name on the login screen | none |
 | `password_hash` | the user's password, hashed | asked for |
 | `root_password_hash` | root's password, hashed | the user's |
-| `autologin` | `true`: logged in without a password; not with the desktop `cosmic` or `none` | `false` |
+| `autologin` | `true`: logged in without a password, to the first desktop; not when that is `cosmic` or `none` | `false` |
 | `user_shell` | `/bin/bash`, `/usr/bin/zsh` or `/usr/bin/fish` | `/bin/bash` |
 
 ## Language, Keyboard and Time
@@ -97,8 +97,20 @@ desktop = "kde"
 ```
 
 - `kernels`: one or more of CachyOS's kernels. The first is started by default; rEFInd starts the newest instead.
-- `desktop`: `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`,
-  `niri`, `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm` or `openbox`. `none` gives a text login.
+- `desktop`: `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `cosmic`, `hyprland`, `niri`,
+  `mangowm`, `wayfire`, `i3wm`, `qtile`, `bspwm` or `openbox`. `none` gives a text login.
+
+To switch between desktops on the login screen, list them. The first is the default. These go together:
+
+- `["kde", "xfce"]`
+- `["xfce", "kde"]`
+- `["gnome", "xfce"]`
+- `["niri", "kde"]`
+- `["kde", "niri", "lxde"]`
+- `["cosmic", "kde"]`
+- `["kde", "cosmic"]`
+
+CachyOS's own look comes with the first desktop that has one; the others may start as their projects ship them.
 
 ## Boot Loader
 

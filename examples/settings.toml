@@ -42,9 +42,10 @@ timezone = "UTC"
 # is the one started by default (with the boot loader `refind`: the one whose file is the newest, as rEFInd
 # chooses).
 kernels = ["linux-cachyos"]
-# `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`, `niri`,
-# `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm` or `openbox`; `none`: a system without a desktop, with a
-# text login
+# `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `cosmic`, `hyprland`, `niri`,
+# `mangowm`, `wayfire`, `i3wm`, `qtile`, `bspwm` or `openbox`; `none`: a system without a desktop, with a
+# text login. Some go together, as `["kde", "xfce"]`: the first is the default, the others are chosen on the
+# login screen. docs/settings.md lists which.
 desktop = "kde"
 
 # `grub`, `systemd-boot`, `refind` or `limine`. GRUB reads the kernels from the root partition; the others keep

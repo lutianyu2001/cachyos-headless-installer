@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: of several desktops, the first is logged in to.
+
 #include "cachyos/steps.hpp"
 #include "detail/result.hpp"
 
@@ -29,7 +34,9 @@ auto autologin(const UserSettings& user, const InstallContext& ctx) noexcept -> 
     }
 
     // TODO(vnepogodin): context keeps "no desktop" as empty string
-    const auto desktop = ctx.desktop.empty() ? std::nullopt : std::optional<std::string_view>{ctx.desktop};
+    // of several desktops, the first
+    const auto first   = std::string_view{ctx.desktop}.substr(0, ctx.desktop.find(' '));
+    const auto desktop = first.empty() ? std::nullopt : std::optional<std::string_view>{first};
     return lift(gucc::user::enable_autologin(*dm, user.username, ctx.mountpoint, desktop),
         fmt::format(FMT_COMPILE("enable_autologin failed for dm={} user={}"), gucc::display_manager::to_string(*dm), user.username));
 }

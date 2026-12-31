@@ -100,25 +100,33 @@ TEST_CASE("the graphical installer's groups")
 {
     SECTION("what it chooses by itself")
     {
-        const auto packages = headless::group_packages(kGroups, "", {});
+        const auto packages = headless::group_packages(kGroups, {}, {});
         REQUIRE(packages.has_value());
         CHECK(*packages == std::vector{"cachyos-hooks"s, "chwd"s, "cups"s, "iwd"s, "networkmanager"s});
     }
     SECTION("with the desktop's group, each package once")
     {
-        const auto packages = headless::group_packages(kGroups, "KDE-Desktop", {});
+        const auto packages = headless::group_packages(kGroups, {"kde"s}, {});
         REQUIRE(packages.has_value());
         CHECK(*packages == std::vector{"cachyos-hooks"s, "chwd"s, "cups"s, "iwd"s, "kate"s, "networkmanager"s, "plasma-desktop"s});
     }
+    SECTION("with the groups of several desktops")
+    {
+        const auto packages = headless::group_packages(kGroups, {"kde"s, "xfce"s}, {});
+        REQUIRE(packages.has_value());
+        CHECK(std::ranges::find(*packages, "plasma-desktop"s) != packages->end());
+        CHECK(std::ranges::find(*packages, "xfce4-session"s) != packages->end());
+        CHECK(headless::listed_packages(kProfiles, {"kde"s, "xfce"s}).contains("\"xfce4-session\""));
+    }
     SECTION("with an additional group")
     {
-        const auto packages = headless::group_packages(kGroups, "Xfce4", {"Printing"s});
+        const auto packages = headless::group_packages(kGroups, {"xfce"s}, {"Printing"s});
         REQUIRE(packages.has_value());
         CHECK(*packages == std::vector{"cachyos-hooks"s, "chwd"s, "cups"s, "iwd"s, "networkmanager"s, "system-config-printer"s, "xfce4-session"s});
     }
     SECTION("a group chosen inside one that is not is installed, one not chosen inside one that is is not")
     {
-        const auto packages = headless::group_packages(kGroups, "", {});
+        const auto packages = headless::group_packages(kGroups, {}, {});
         REQUIRE(packages.has_value());
         CHECK(std::ranges::find(*packages, "cups"s) != packages->end());
         CHECK(std::ranges::find(*packages, "system-config-printer"s) == packages->end());
@@ -126,22 +134,21 @@ TEST_CASE("the graphical installer's groups")
     }
     SECTION("a group there is not")
     {
-        const auto packages = headless::group_packages(kGroups, "", {"Printing"s, "Games"s, "Kernels (handheld)"s});
+        const auto packages = headless::group_packages(kGroups, {}, {"Printing"s, "Games"s, "Kernels (handheld)"s});
         REQUIRE_FALSE(packages.has_value());
         CHECK(packages.error().contains("no such group: \"Games\", \"Kernels (handheld)\""));
         CHECK(packages.error().contains("There are: \"KDE-Desktop\", \"Xfce4\", \"Printing\""));
     }
     SECTION("text that is not such a list")
     {
-        CHECK_FALSE(headless::group_packages("name: one group", "", {}).has_value());
-        CHECK_FALSE(headless::group_packages("- [unclosed", "", {}).has_value());
+        CHECK_FALSE(headless::group_packages("name: one group", {}, {}).has_value());
+        CHECK_FALSE(headless::group_packages("- [unclosed", {}, {}).has_value());
     }
     SECTION("the group of each desktop")
     {
         CHECK(headless::desktop_group("kde") == "KDE-Desktop");
         CHECK(headless::desktop_group("i3wm") == "i3-Window-Manager");
         CHECK(headless::desktop_group("none").empty());
-        CHECK(headless::desktop_group("ukui").empty());
     }
 }
 
@@ -149,12 +156,12 @@ TEST_CASE("the installer's lists")
 {
     SECTION("what is installed as it is")
     {
-        const auto listed = headless::listed_packages(kProfiles, "kde");
+        const auto listed = headless::listed_packages(kProfiles, {"kde"s});
         CHECK(listed.contains("\"base\""));
         CHECK(listed.contains("\"firefox\""));
         CHECK(listed.contains("\"plasma-desktop\""));
         CHECK_FALSE(listed.contains("\"xfce4-session\""));
-        CHECK_FALSE(headless::listed_packages(kProfiles, "").contains("\"plasma-desktop\""));
+        CHECK_FALSE(headless::listed_packages(kProfiles, {}).contains("\"plasma-desktop\""));
     }
     SECTION("packages are added to the list for desktop systems")
     {
@@ -226,4 +233,69 @@ TEST_CASE("the names in a database of services or protocols")
     REQUIRE(headless::write_file(file, "# services\nssh  22/tcp\nhttp 80/tcp www WWW # the web\n\nesp 50 IPSEC-ESP\n"));
     CHECK(headless::names_in_database(file) == std::vector{"ssh"s, "http"s, "www"s, "WWW"s, "esp"s, "IPSEC-ESP"s});
     ::unlink(file);
+}
+
+TEST_CASE("several desktops")
+{
+    // cut down from what `pacman -Si` prints
+    const auto infos = headless::package_infos(R"text(Repository      : cachyos
+Name            : cachyos-kde-settings
+Description     : Settings : for KDE
+Provides        : cachyos-desktop-settings
+Depends On      : breeze-gtk  capitaine-cursors
+Conflicts With  : cachyos-desktop-settings
+
+Repository      : cachyos
+Name            : cachyos-niri-noctalia
+Provides        : cachyos-desktop-settings
+Depends On      : niri>=26  noctalia  noctalia-greeter
+Conflicts With  : cachyos-desktop-settings
+
+Repository      : extra
+Name            : niri
+Provides        : None
+Depends On      : None
+Conflicts With  : None
+)text"sv);
+    const std::vector<std::string> kde{"cachyos-kde-settings", "plasma-desktop", "plasma-login-manager"};
+    const std::vector<std::string> niri{"cachyos-niri-noctalia", "sddm"};
+    const std::vector<std::string> xfce{"lightdm", "lightdm-gtk-greeter", "plasma-desktop", "xfce4-session"};
+
+    SECTION("what pacman says about packages")
+    {
+        REQUIRE(infos.size() == 3);
+        CHECK(infos[1].name == "cachyos-niri-noctalia");
+        CHECK(infos[1].provides == std::vector{"cachyos-desktop-settings"s});
+        CHECK(infos[1].depends == std::vector{"niri"s, "noctalia"s, "noctalia-greeter"s});
+        CHECK(infos[2].conflicts.empty());
+    }
+    SECTION("one desktop stays as it is")
+    {
+        const auto together = headless::fit_together({niri}, infos);
+        CHECK(together.left_out.empty());
+        CHECK(together.added.empty());
+    }
+    SECTION("a later one goes without its login screen")
+    {
+        const auto together = headless::fit_together({kde, xfce}, infos);
+        CHECK(together.left_out == std::vector{"lightdm"s, "lightdm-gtk-greeter"s});
+        CHECK(together.added.empty());
+    }
+    SECTION("in place of settings that conflict, what they depend on")
+    {
+        const auto together = headless::fit_together({kde, niri}, infos);
+        CHECK(together.left_out == std::vector{"cachyos-niri-noctalia"s, "sddm"s});
+        CHECK(together.added == std::vector{"niri"s, "noctalia"s});
+        CHECK(headless::fit_together({niri, kde}, infos).added == std::vector{"breeze-gtk"s, "capitaine-cursors"s});
+    }
+    SECTION("the second one's settings stay where the first has none, and the third's go")
+    {
+        const auto together = headless::fit_together({xfce, kde, niri}, infos);
+        CHECK(together.left_out == std::vector{"cachyos-niri-noctalia"s, "plasma-login-manager"s, "sddm"s});
+    }
+    SECTION("the packages of one desktop, of both lists")
+    {
+        CHECK(headless::desktop_packages(kProfiles, kGroups, "xfce") == std::vector{"xfce4-session"s});
+        CHECK(headless::desktop_packages(kProfiles, kGroups, "none").empty());
+    }
 }

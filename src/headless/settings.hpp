@@ -34,7 +34,8 @@ struct Settings {
     std::string keymap_variant{};
     std::string timezone{"UTC"};
     std::vector<std::string> kernels{"linux-cachyos"};
-    std::string desktop{"kde"};
+    // what `desktop` names; the first is the one the login screen starts with
+    std::vector<std::string> desktops{"kde"};
 
     std::string boot_loader{"grub"};
     std::string root_file_system{"btrfs"};

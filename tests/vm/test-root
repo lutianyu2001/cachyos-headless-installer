@@ -9,7 +9,8 @@
 # The settings of the install are read from /test/test.toml; with /test/menu-entry, the boot menu also gets the
 # entry another system's boot menu has for this CachyOS, and with /test/firewall-probes the report says what the
 # firewall does with the connections listed there (probe-firewall says how). With save_kernel_crash_logs = true the
-# service crashes the kernel at the first start and reports at the second, with what was saved of the crash.
+# service crashes the kernel at the first start and reports at the second, with what was saved of the crash. With
+# several desktops it also logs in to each installed session and says what ran, then goes back to the login screen.
 set -eu
 action=$1
 part=$2
@@ -47,7 +48,7 @@ fi
 unit=$mnt/etc/systemd/system/test-report.service
 wanted=$mnt/etc/systemd/system/multi-user.target.wants/test-report.service
 if [ "$action" = remove ]; then
-  rm -f "$mnt/test-crash" "$mnt/test-report" "$mnt/test-probe-firewall" "$mnt/test-firewall-probes" "$mnt/boot/grub/custom.cfg" "$unit" "$wanted"
+  rm -f "$mnt/test-crash" "$mnt/test-sessions" "$mnt/test-start-sessions" "$mnt/test-report" "$mnt/test-probe-firewall" "$mnt/test-firewall-probes" "$mnt/boot/grub/custom.cfg" "$unit" "$wanted"
   exit 0
 fi
 cat > "$mnt/test-report" <<'REPORT'
@@ -127,11 +128,79 @@ if command -v firewall-cmd > /dev/null; then
   done
 fi
 [ ! -e /test-firewall-probes ] || /test-probe-firewall /test-firewall-probes 2>&1
+[ ! -e /test-sessions ] || /test-start-sessions
 pacman -Qq | grep fish
 journalctl -b -p err --no-pager -o cat | sort | uniq -c | sort -rn | head -n 15
 echo REPORT-END
 REPORT
 chmod +x "$mnt/test-report"
+case $(sed -n 's/^desktop = //p' /test/test.toml) in *,*) touch "$mnt/test-sessions" ;; esac
+cat > "$mnt/test-start-sessions" <<'SESSIONS'
+#!/bin/sh
+# Logs the user in to each installed session in turn, through the login manager's automatic login, and says what ran.
+manager=$(basename "$(readlink -f /etc/systemd/system/display-manager.service)" .service)
+echo "login manager: $manager"
+grep -s '^user-session' /etc/lightdm/lightdm.conf
+grep -s . /var/lib/sddm/state.conf /etc/ly/save.txt \
+  /var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicGreeter/v1/users
+case $manager in plasmalogin | sddm | lightdm | gdm) ;; *) exit 0 ;; esac
+getent group autologin > /dev/null || groupadd -r autologin
+gpasswd -a tester autologin > /dev/null
+[ ! -e /etc/gdm/custom.conf ] || cp /etc/gdm/custom.conf /test-gdm-conf
+# this file's own settings come after those of the directory beside it
+[ ! -e /etc/lightdm/lightdm.conf ] || { cp /etc/lightdm/lightdm.conf /test-lightdm-conf; sed -i '/^autologin-/d' /etc/lightdm/lightdm.conf; }
+# what the login managers note down of a login is put back at the end, as before the first one
+set --
+for state in var/lib/sddm/state.conf var/lib/plasmalogin var/lib/AccountsService/users var/lib/lightdm-data; do
+  [ ! -e "/$state" ] || set -- "$@" "$state"
+done
+[ $# = 0 ] || tar -C / -cpf /test-state.tar "$@"
+for file in /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop; do
+  [ -e "$file" ] || continue
+  session=$(basename "$file" .desktop)
+  systemctl stop display-manager
+  loginctl terminate-user tester 2> /dev/null
+  sleep 2
+  case $manager in
+    lightdm)
+      dropin=/etc/lightdm/lightdm.conf.d/test.conf
+      mkdir -p "$(dirname "$dropin")"
+      printf '[Seat:*]\nautologin-user=tester\nautologin-session=%s\n' "$session" > "$dropin" ;;
+    gdm)
+      dropin=/var/lib/AccountsService/users/tester
+      printf '[User]\nSession=%s\nSystemAccount=false\n' "$session" > "$dropin"
+      systemctl restart accounts-daemon
+      printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=tester\n' > /etc/gdm/custom.conf ;;
+    *)
+      dropin=/etc/$manager.conf.d/test.conf
+      mkdir -p "$(dirname "$dropin")"
+      printf '[Autologin]\nUser=tester\nSession=%s\n' "$session" > "$dropin" ;;
+  esac
+  systemctl reset-failed display-manager
+  systemctl start display-manager
+  sleep 14
+  id=$(loginctl list-sessions --no-legend | awk '$3 == "tester" && $4 == "seat0" { print $1; exit }')
+  running=$(ps -u tester -o comm= | grep -E '^(kwin_|plasmashell|xfwm4|xfce4-panel|gnome-shell|niri|Hyprland|cosmic-comp|marco|muffin|cinnamon|lxqt-panel|openbox)' | sort -u | paste -sd ' ' -)
+  echo "session $file: ${id:+$(loginctl show-session "$id" -p Type -p Desktop -p State | paste -sd ' ' -)} running: $running"
+  rm -f "$dropin"
+done
+systemctl stop display-manager
+loginctl terminate-user tester 2> /dev/null
+[ ! -e /test-gdm-conf ] || mv /test-gdm-conf /etc/gdm/custom.conf
+[ ! -e /test-lightdm-conf ] || mv /test-lightdm-conf /etc/lightdm/lightdm.conf
+sleep 2
+if [ -e /test-state.tar ]; then
+  systemctl stop accounts-daemon 2> /dev/null
+  (cd / && rm -rf "$@")
+  tar -C / -xpf /test-state.tar
+  rm /test-state.tar
+fi
+rm -f /home/tester/.dmrc
+systemctl reset-failed display-manager
+systemctl start display-manager
+sleep 14
+SESSIONS
+chmod +x "$mnt/test-start-sessions"
 [ "$SAVE_KERNEL_CRASH_LOGS" = false ] || touch "$mnt/test-crash"
 if [ -e /test/firewall-probes ]; then
   cp /test/firewall-probes "$mnt/test-firewall-probes"

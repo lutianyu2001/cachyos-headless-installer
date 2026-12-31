@@ -48,7 +48,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - 设置文件之间可以相互扩展
 - 支持 GRUB、systemd-boot、rEFInd 或 Limine
 - 支持 btrfs、XFS、ext4、F2FS 或 ZFS，加密与否均可
-- 支持 CachyOS 安装程序提供的任意桌面环境，也可不安装桌面环境
+- 支持 CachyOS 除 Budgie、Sway 和 UKUI 以外的桌面环境，也可以不安装；其中几种可以一起安装
 - 支持 ufw 或 firewalld，并按你给出的规则配置，也可不安装防火墙
 
 ## 前提条件
@@ -129,7 +129,7 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
 
 | 设置项 | 可选值 |
 |-|-|
-| `desktop` | `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`, `niri`, `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm`, `openbox`, `none` |
+| `desktop` | `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `cosmic`, `hyprland`, `niri`, `mangowm`, `wayfire`, `i3wm`, `qtile`, `bspwm`, `openbox`, `none`，或[其中几种的组合](../docs/zh_CN/settings.md#内核与桌面)，第一个为默认 |
 | `boot_loader` | `grub`, `systemd-boot`, `refind`, `limine` |
 | `root_file_system` | `btrfs`, `xfs`, `ext4`, `f2fs`, `zfs` |
 | `encrypt_root` | `true`, `false` |

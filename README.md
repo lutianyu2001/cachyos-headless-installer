@@ -49,7 +49,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - Settings files that extend one another
 - GRUB, systemd-boot, rEFInd or Limine
 - btrfs, XFS, ext4, F2FS or ZFS, encrypted or not
-- Any desktop of CachyOS's installer, or none
+- CachyOS's desktops except Budgie, Sway and UKUI, or none; some of them together
 - ufw or firewalld, set up with your own rules, or no firewall
 
 ## Prerequisites
@@ -135,7 +135,7 @@ Linux, whose home directory, swap file and SSH host keys it uses too.
 
 | Setting | Choices |
 |-|-|
-| `desktop` | `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `budgie`, `ukui`, `cosmic`, `hyprland`, `niri`, `mangowm`, `sway`, `wayfire`, `i3wm`, `qtile`, `bspwm`, `openbox`, `none` |
+| `desktop` | `kde`, `xfce`, `gnome`, `cinnamon`, `mate`, `lxqt`, `lxde`, `cosmic`, `hyprland`, `niri`, `mangowm`, `wayfire`, `i3wm`, `qtile`, `bspwm`, `openbox`, `none`, or [some of them together](docs/settings.md#kernels-and-desktop), the default first |
 | `boot_loader` | `grub`, `systemd-boot`, `refind`, `limine` |
 | `root_file_system` | `btrfs`, `xfs`, `ext4`, `f2fs`, `zfs` |
 | `encrypt_root` | `true`, `false` |

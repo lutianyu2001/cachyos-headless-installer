@@ -63,7 +63,7 @@ user_shell = "/usr/bin/zsh"
 | `full_name` | 登录界面显示的名字 | 无 |
 | `password_hash` | 用户密码的哈希值 | 提示输入 |
 | `root_password_hash` | root 密码的哈希值 | 与用户密码相同 |
-| `autologin` | `true` 表示无需密码即可登录；桌面为 `cosmic` 或 `none` 时不可用 | `false` |
+| `autologin` | `true` 表示无需密码即可登录第一个桌面；第一个桌面为 `cosmic` 或 `none` 时不可用 | `false` |
 | `user_shell` | `/bin/bash`、`/usr/bin/zsh` 或 `/usr/bin/fish` | `/bin/bash` |
 
 ## 语言、键盘与时间
@@ -93,9 +93,20 @@ kernels = ["linux-cachyos", "linux-cachyos-lts"]
 desktop = "kde"
 ```
 
-- `kernels`：指定一个或多个 CachyOS 内核。默认启动列表中的第一个；如果使用 rEFInd，则会改为启动最新的内核。
-- `desktop`：`kde`、`xfce`、`gnome`、`cinnamon`、`mate`、`lxqt`、`lxde`、`budgie`、`ukui`、`cosmic`、`hyprland`、
-  `niri`、`mangowm`、`sway`、`wayfire`、`i3wm`、`qtile`、`bspwm` 或 `openbox`。`none` 提供文本登录。
+- `kernels`：CachyOS 的一个或多个内核。默认启动第一个；rEFInd 则启动最新的一个。
+- `desktop`：`kde`、`xfce`、`gnome`、`cinnamon`、`mate`、`lxqt`、`lxde`、`cosmic`、`hyprland`、`niri`、`mangowm`、`wayfire`、`i3wm`、`qtile`、`bspwm` 或 `openbox`。`none` 表示使用文本登录。
+
+如需在登录界面切换多个桌面，请将它们全部列出，第一个为默认桌面。支持以下组合：
+
+- `["kde", "xfce"]`
+- `["xfce", "kde"]`
+- `["gnome", "xfce"]`
+- `["niri", "kde"]`
+- `["kde", "niri", "lxde"]`
+- `["cosmic", "kde"]`
+- `["kde", "cosmic"]`
+
+CachyOS 的自有外观会随第一个具备该外观的桌面一同提供；其余桌面则可能保持各自项目发布时的原样。
 
 ## 引导加载程序
 

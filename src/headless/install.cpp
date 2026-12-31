@@ -286,7 +286,15 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     config.kernel                 = kernels;
     // The installer has a list of its own for most desktops; the others get all their packages from the
     // graphical installer's group.
-    config.desktop           = settings.desktop == "none"sv || settings.desktop == "mangowm"sv ? std::string{} : settings.desktop;
+    const auto& desktops = settings.desktops;
+    std::string names{};
+    if (desktops.size() > 1 || (desktops.front() != "none"sv && desktops.front() != "mangowm"sv)) {
+        for (const auto& desktop : desktops) {
+            names += names.empty() ? "" : " ";
+            names += desktop;
+        }
+    }
+    config.desktop           = names;
     config.bootloader        = settings.boot_loader;
     config.autologin         = settings.autologin;
     config.carry_network     = false;

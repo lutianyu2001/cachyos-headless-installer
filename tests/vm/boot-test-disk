@@ -11,6 +11,7 @@
 # the one another system's boot menu has for this CachyOS (a file of /etc/grub.d), with the test disk's UUID put in.
 # With a file <DIR>/firewall-probes it also tries the firewall: a line for each connection from another network, as
 # probe-firewall describes them.
+# With several desktops it first starts each installed session in turn, then logs in to the one the login screen offers.
 # With save_kernel_crash_logs = true the machine crashes once, starts again and shows what was saved of the crash.
 # The report service and the menu entry it adds to the test disk are removed again. Reads the settings of the install
 # from <DIR>/test.toml. It opens the installed system in a container that has the tools for every file system,
@@ -78,11 +79,15 @@ fi
 tries=0
 until grep -q REPORT-END "$dir/serial.log" 2> /dev/null; do
   tries=$((tries + 1))
-  if [ "$tries" -gt 120 ] || ! kill -0 "$vm" 2> /dev/null; then echo "no report from the system" >&2; break; fi
+  if [ "$tries" -gt 240 ] || ! kill -0 "$vm" 2> /dev/null; then echo "no report from the system" >&2; break; fi
   sleep 2
 done
 monitor "screendump $dir/login.ppm"
-grep -q LOGGED-IN "$dir/serial.log" || type_text test
+if ! grep -q LOGGED-IN "$dir/serial.log"; then
+  # GDM wants the user chosen first
+  ! grep -q '^login manager: gdm' "$dir/serial.log" || { monitor "sendkey ret"; sleep 4; }
+  type_text test
+fi
 sleep 25
 monitor "screendump $dir/desktop.ppm"
 monitor system_powerdown

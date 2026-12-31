@@ -10,7 +10,7 @@
 #   sudo <INSTALLER> --yes <DIR>/test.toml
 #   sudo ./make-test-disk --remove <DIR>
 # A `<SETTING>=<VALUE>` takes the place of that setting in test.toml, to try another boot loader, file system or
-# desktop: `boot_loader=limine`, `encrypt_root=true`, `kernels='["linux-cachyos"]'`.
+# desktop: `boot_loader=limine`, `encrypt_root=true`, `desktop='["kde", "xfce"]'`.
 # <DIR>/test.toml leaves the firmware's boot entries alone, since they are this computer's. The copy inside the
 # image, for test-live, does not, and has no password and no passphrase, so that they are asked for; <INSTALLER>,
 # the program, is copied beside it.

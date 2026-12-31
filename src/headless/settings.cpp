@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "headless/settings.hpp"
+#include "headless/files.hpp"
 
 #include <algorithm>   // for all_of, find, none_of
 #include <array>       // for array
@@ -14,6 +15,7 @@
 #include <variant>     // for variant, visit
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #define TOML_EXCEPTIONS 0  // NOLINT(cppcoreguidelines-macro-usage)
 // undefined behaviour on a malformed file otherwise
@@ -35,7 +37,7 @@ struct Field {
     Member member;
 };
 
-// every key a settings file may hold, besides `extends` and the firewall's
+// every key a settings file may hold, besides `extends`, `desktop` and the firewall's
 const std::array kFields{
     Field{"root"sv, &Settings::root},
     Field{"esp"sv, &Settings::esp},
@@ -52,7 +54,6 @@ const std::array kFields{
     Field{"keymap_variant"sv, &Settings::keymap_variant},
     Field{"timezone"sv, &Settings::timezone},
     Field{"kernels"sv, &Settings::kernels},
-    Field{"desktop"sv, &Settings::desktop},
     Field{"boot_loader"sv, &Settings::boot_loader},
     Field{"root_file_system"sv, &Settings::root_file_system},
     Field{"encrypt_root"sv, &Settings::encrypt_root},
@@ -68,9 +69,11 @@ const std::array kFields{
     Field{"fstab"sv, &Settings::fstab},
 };
 
-constexpr std::array kDesktops{"kde"sv, "xfce"sv, "gnome"sv, "cinnamon"sv, "mate"sv, "lxqt"sv, "lxde"sv, "budgie"sv,
-    "ukui"sv, "cosmic"sv, "hyprland"sv, "niri"sv, "mangowm"sv, "sway"sv, "wayfire"sv, "i3wm"sv, "qtile"sv, "bspwm"sv,
+constexpr std::array kDesktops{"kde"sv, "xfce"sv, "gnome"sv, "cinnamon"sv, "mate"sv, "lxqt"sv, "lxde"sv,
+    "cosmic"sv, "hyprland"sv, "niri"sv, "mangowm"sv, "wayfire"sv, "i3wm"sv, "qtile"sv, "bspwm"sv,
     "openbox"sv, "none"sv};
+// the desktops tried together, the first being the default
+constexpr std::array kTogether{"kde xfce"sv, "xfce kde"sv, "gnome xfce"sv, "niri kde"sv, "kde niri lxde"sv, "cosmic kde"sv, "kde cosmic"sv};
 constexpr std::array kBootLoaders{"grub"sv, "systemd-boot"sv, "refind"sv, "limine"sv};
 constexpr std::array kFileSystems{"btrfs"sv, "xfs"sv, "ext4"sv, "f2fs"sv, "zfs"sv};
 constexpr std::array kShells{"/bin/bash"sv, "/bin/zsh"sv, "/usr/bin/zsh"sv, "/usr/bin/fish"sv};
@@ -372,6 +375,15 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
             (name == "firewall_allow"sv ? settings.firewall.allow : settings.firewall.deny) = std::move(*rules);
             continue;
         }
+        if (name == "desktop"sv) {
+            auto desktops = strings_of(node);
+            if (!desktops) {
+                return fmt::format("\"{}\", line {}: `desktop` takes a string in quotes, or a list of them such as `[\"kde\", \"xfce\"]`",
+                    file, node.source().begin.line);
+            }
+            settings.desktops = std::move(*desktops);
+            continue;
+        }
         const auto field = std::ranges::find(kFields, name, &Field::name);
         if (field == kFields.end()) {
             return fmt::format("\"{}\", line {}: no setting is named \"{}\"", file, key.source().begin.line, name);
@@ -524,13 +536,21 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
     if (!std::ranges::all_of(settings.keymap_variant, word)) {
         return wrong("`keymap_variant`: a variant such as `dvorak` or `nodeadkeys`");
     }
-    if (!one_of(kDesktops, settings.desktop)) {
-        return wrong(fmt::format("`desktop`: one of {}", listed(kDesktops)));
+    const auto& desktops = settings.desktops;
+    if (desktops.empty() || !std::ranges::all_of(desktops, [](const std::string& desktop) { return one_of(kDesktops, desktop); })) {
+        return wrong(fmt::format("`desktop`: {}, or a list of them", listed(kDesktops)));
     }
-    if (settings.autologin && settings.desktop == "none"sv) {
+    if (desktops.size() > 1 && !one_of(kTogether, fmt::format("{}", fmt::join(desktops, " ")))) {
+        std::string together{};
+        for (const auto names : kTogether) {
+            together += fmt::format("{}[\"{}\"]", together.empty() ? "" : ", ", fmt::join(words_of(names), "\", \""));
+        }
+        return wrong(fmt::format("`desktop`: together there are {}", together));
+    }
+    if (settings.autologin && desktops.front() == "none"sv) {
         return wrong("`autologin`: there is no login screen to pass with `desktop = \"none\"`");
     }
-    if (settings.autologin && settings.desktop == "cosmic"sv) {
+    if (settings.autologin && desktops.front() == "cosmic"sv) {
         return wrong("`autologin`: the login screen that comes with `desktop = \"cosmic\"` cannot log in by itself");
     }
     if (!one_of(kBootLoaders, settings.boot_loader)) {

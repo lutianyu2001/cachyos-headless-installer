@@ -6,13 +6,15 @@
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
 
-#include <algorithm>  // for find, sort, unique, transform
+#include <algorithm>  // for any_of, copy_if, find, none_of, sort, unique, transform
 #include <array>      // for array
 #include <filesystem>  // for create_directories, remove_all
+#include <iterator>   // for back_inserter
 #include <utility>    // for pair
 
 #include <cpr/cpr.h>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <yaml-cpp/yaml.h>
 
 using namespace std::string_literals;
@@ -28,7 +30,7 @@ constexpr auto kProfilesUrl = "https://raw.githubusercontent.com/CachyOS/New-Cli
 // the graphical installer's groups of packages, as its page "Additional packages" shows them
 constexpr auto kGroupsUrl = "https://raw.githubusercontent.com/CachyOS/cachyos-calamares/cachyos/src/modules/netinstall/netinstall.yaml"sv;
 
-constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kDesktopGroups{{
+constexpr std::array<std::pair<std::string_view, std::string_view>, 16> kDesktopGroups{{
     {"kde"sv, "KDE-Desktop"sv},
     {"gnome"sv, "GNOME-Desktop"sv},
     {"xfce"sv, "Xfce4"sv},
@@ -36,11 +38,9 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kDesktop
     {"mate"sv, "MATE-Desktop"sv},
     {"lxqt"sv, "LXQT-Desktop"sv},
     {"lxde"sv, "LXDE-Desktop"sv},
-    {"budgie"sv, "Budgie-Desktop"sv},
     {"cosmic"sv, "Cosmic"sv},
     {"hyprland"sv, "Hyprland"sv},
     {"niri"sv, "Niri"sv},
-    {"sway"sv, "Sway"sv},
     {"wayfire"sv, "Wayfire"sv},
     {"i3wm"sv, "i3-Window-Manager"sv},
     {"qtile"sv, "Qtile"sv},
@@ -48,6 +48,20 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 18> kDesktop
     {"bspwm"sv, "bspwm"sv},
     {"openbox"sv, "Openbox"sv},
 }};
+
+// the login managers the desktops come with
+constexpr std::array kLoginManagers{"plasma-login-manager"sv, "lightdm"sv, "sddm"sv, "gdm"sv, "lxdm"sv, "greetd"sv};
+
+// a login manager, or a greeter one of them shows
+auto of_login_screen(std::string_view package) noexcept -> bool {
+    return package.contains("greeter"sv) || std::ranges::find(kLoginManagers, package) != kLoginManagers.end();
+}
+
+void sort_once(std::vector<std::string>& names) noexcept {
+    std::ranges::sort(names);
+    const auto repeated = std::ranges::unique(names);
+    names.erase(repeated.begin(), repeated.end());
+}
 
 auto text_of(const YAML::Node& node, const char* key) -> std::string {
     return node[key] && node[key].IsScalar() ? node[key].as<std::string>() : std::string{};
@@ -141,7 +155,7 @@ auto excluded_but_needed(std::string_view lists, const Settings& settings, const
     if (settings.excluded_packages.empty()) {
         return {};
     }
-    const auto listed = names_listed(listed_packages(lists, settings.desktop));
+    const auto listed = names_listed(listed_packages(lists, settings.desktops));
     const auto empty  = fs::path{to}.parent_path() / "empty-system";
     std::error_code failed{};
     fs::create_directories(empty, failed);
@@ -186,7 +200,7 @@ auto desktop_group(std::string_view desktop) noexcept -> std::string_view {
     return found == kDesktopGroups.end() ? std::string_view{} : found->second;
 }
 
-auto group_packages(std::string_view groups_yaml, std::string_view desktop_group, const std::vector<std::string>& additional) noexcept
+auto group_packages(std::string_view groups_yaml, const std::vector<std::string>& desktops, const std::vector<std::string>& additional) noexcept
     -> std::expected<std::vector<std::string>, std::string> {
     try {
         const auto document = YAML::Load(std::string{groups_yaml});
@@ -219,27 +233,25 @@ auto group_packages(std::string_view groups_yaml, std::string_view desktop_group
         std::vector<std::string> packages{};
         for (const auto& group : groups) {
             const auto name = text_of(group, "name");
-            take(group, flag_of(group, "selected") || (!desktop_group.empty() && name == desktop_group)
+            take(group, flag_of(group, "selected") || std::ranges::any_of(desktops, [&](const std::string& desktop) { return !name.empty() && name == desktop_group(desktop); })
                             || std::ranges::find(additional, name) != additional.end(),
                 packages);
         }
         std::erase(packages, std::string{});
-        std::ranges::sort(packages);
-        const auto repeated = std::ranges::unique(packages);
-        packages.erase(repeated.begin(), repeated.end());
+        sort_once(packages);
         return packages;
     } catch (const std::exception& problem) {
         return std::unexpected(fmt::format("the graphical installer's list of package groups cannot be read: {}", problem.what()));
     }
 }
 
-auto listed_packages(std::string_view profiles, std::string_view desktop) noexcept -> std::string {
-    const auto of_desktop = fmt::format("[desktop.{}]", desktop);
+auto listed_packages(std::string_view profiles, const std::vector<std::string>& desktops) noexcept -> std::string {
     std::string listed{};
     bool in_list{false};
     for (const auto line : lines_of(profiles)) {
         if (const auto section = section_of(line); !section.empty()) {
-            in_list = section == "[base-packages]"sv || section == "[base-packages.desktop]"sv || section == of_desktop;
+            in_list = section == "[base-packages]"sv || section == "[base-packages.desktop]"sv
+                || std::ranges::any_of(desktops, [&](const std::string& desktop) { return section == fmt::format("[desktop.{}]", desktop); });
         }
         if (in_list) {
             listed += line;
@@ -247,6 +259,102 @@ auto listed_packages(std::string_view profiles, std::string_view desktop) noexce
         }
     }
     return listed;
+}
+
+auto desktop_packages(std::string_view profiles, std::string_view groups_yaml, std::string_view desktop) noexcept -> std::vector<std::string> {
+    const auto of_desktop = fmt::format("[desktop.{}]", desktop);
+    std::string listed{};
+    bool in_list{false};
+    for (const auto line : lines_of(profiles)) {
+        if (const auto section = section_of(line); !section.empty()) {
+            in_list = section == of_desktop;
+        }
+        if (in_list) {
+            listed += line;
+            listed += '\n';
+        }
+    }
+    auto packages = names_listed(listed);
+    try {
+        for (const auto& group : YAML::Load(std::string{groups_yaml})) {
+            if (group.IsMap() && text_of(group, "platform") != "handheld"sv) {
+                const auto name = text_of(group, "name");
+                if (!name.empty() && name == desktop_group(desktop)) {
+                    take(group, true, packages);
+                }
+            }
+        }
+    } catch (const std::exception&) {
+        // `group_packages` reads the same text and says what is wrong with it
+        packages.clear();
+    }
+    std::erase(packages, std::string{});
+    sort_once(packages);
+    return packages;
+}
+
+auto package_infos(std::string_view description) noexcept -> std::vector<PackageInfo> {
+    std::vector<PackageInfo> infos{};
+    for (const auto line : lines_of(description)) {
+        const auto colon = line.find(" : ");
+        if (colon == std::string_view::npos) {
+            continue;
+        }
+        const auto key  = trimmed(line.substr(0, colon));
+        const auto rest = line.substr(colon + 3);
+        if (key == "Name"sv) {
+            infos.push_back({.name = std::string{trimmed(rest)}});
+        }
+        if (infos.empty() || (key != "Provides"sv && key != "Conflicts With"sv && key != "Depends On"sv)) {
+            continue;
+        }
+        auto& info = infos.back();
+        auto& into = key == "Provides"sv ? info.provides : key == "Depends On"sv ? info.depends : info.conflicts;
+        for (const auto& word : words_of(rest)) {
+            if (const auto name = word.substr(0, word.find_first_of("<>=")); name != "None"sv) {
+                into.push_back(name);
+            }
+        }
+    }
+    return infos;
+}
+
+auto fit_together(const std::vector<std::vector<std::string>>& desktops, const std::vector<PackageInfo>& infos) noexcept -> Together {
+    const auto has = [](const std::vector<std::string>& names, const std::string& name) { return std::ranges::find(names, name) != names.end(); };
+    const auto info_of = [&](const std::string& name) {
+        const auto found = std::ranges::find(infos, name, &PackageInfo::name);
+        return found == infos.end() ? PackageInfo{.name = name} : *found;
+    };
+    // whether `one` says that it cannot be installed beside `other`
+    const auto refuses = [&](const PackageInfo& one, const PackageInfo& other) {
+        return std::ranges::any_of(one.conflicts, [&](const std::string& what) { return what == other.name || has(other.provides, what); });
+    };
+    Together together{};
+    std::vector<std::string> kept{desktops.empty() ? std::vector<std::string>{} : desktops.front()};
+    for (std::size_t i = 1; i < desktops.size(); ++i) {
+        const auto earlier = kept;
+        for (const auto& package : desktops[i]) {
+            if (has(earlier, package)) {
+                continue;
+            }
+            const auto info  = info_of(package);
+            const bool beside = std::ranges::none_of(earlier, [&](const std::string& name) {
+                const auto other = info_of(name);
+                return refuses(info, other) || refuses(other, info);
+            });
+            if (beside && !of_login_screen(package)) {
+                kept.push_back(package);
+                continue;
+            }
+            together.left_out.push_back(package);
+            if (!beside && !of_login_screen(package)) {
+                std::ranges::copy_if(info.depends, std::back_inserter(together.added), [&](const std::string& name) { return !of_login_screen(name); });
+            }
+        }
+    }
+    sort_once(together.left_out);
+    sort_once(together.added);
+    return together;
 }
 
 auto add_packages(std::string_view profiles, const std::vector<std::string>& packages) noexcept
@@ -311,9 +419,7 @@ auto required_by(std::string_view description) noexcept -> std::vector<std::stri
             rest = trimmed(rest.substr(end));
         }
     }
-    std::ranges::sort(names);
-    const auto repeated = std::ranges::unique(names);
-    names.erase(repeated.begin(), repeated.end());
+    sort_once(names);
     return names;
 }
 
@@ -351,9 +457,36 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     if (!groups) {
         return std::unexpected(groups.error());
     }
-    auto wanted = group_packages(*groups, desktop_group(settings.desktop), settings.additional_package_groups);
+    auto wanted = group_packages(*groups, settings.desktops, settings.additional_package_groups);
     if (!wanted) {
         return std::unexpected(fmt::format("`additional_package_groups`: {}", wanted.error()));
+    }
+    if (!run({"pacman", "-Sy"}, {.quiet = true}).ok()) {
+        return std::unexpected("pacman could not download the lists of CachyOS's repositories"s);
+    }
+    std::vector<std::vector<std::string>> of_desktops{};
+    for (const auto& desktop : settings.desktops) {
+        of_desktops.push_back(desktop_packages(*profiles, *groups, desktop));
+    }
+    Together together{};
+    if (of_desktops.size() > 1) {
+        std::vector<std::string> described{"env", "LC_ALL=C", "pacman", "-Si"};
+        for (const auto& packages : of_desktops) {
+            described.insert(described.end(), packages.begin(), packages.end());
+        }
+        // it fails for a name that is a group of packages, and describes the others all the same
+        together = fit_together(of_desktops, package_infos(run(described, {.quiet = true}).output));
+        for (const auto& package : together.left_out) {
+            std::erase(*wanted, package);
+            if (auto without = remove_packages(*profiles, {package}); without) {
+                profiles = std::move(*without);
+            }
+        }
+        wanted->insert(wanted->end(), together.added.begin(), together.added.end());
+        sort_once(*wanted);
+        if (!together.left_out.empty()) {
+            msg2(fmt::format("left out beside the desktop {}: {}", settings.desktops.front(), fmt::join(together.left_out, " ")));
+        }
     }
     // what the graphical installer adds for the boot loader, and for snapshots of btrfs in its menu
     std::string_view snapshots{};
@@ -381,7 +514,7 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
             profiles = std::move(*without);
         }
     }
-    for (auto& package : firewall_packages(settings.firewall, settings.desktop != "none"sv)) {
+    for (auto& package : firewall_packages(settings.firewall, settings.desktops.front() != "none"sv)) {
         wanted->push_back(std::move(package));
     }
 
@@ -392,10 +525,7 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     });
     // The installer has a list of its own for most desktops; the others get all their packages from the
     // graphical installer's group.
-    const auto listed = listed_packages(*profiles, settings.desktop);
-    if (!run({"pacman", "-Sy"}, {.quiet = true}).ok()) {
-        return std::unexpected("pacman could not download the lists of CachyOS's repositories"s);
-    }
+    const auto listed = listed_packages(*profiles, settings.desktops);
     std::vector<std::string> added{};
     for (auto& package : *wanted) {
         // `kernels` says which
@@ -430,7 +560,10 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     if (!with_added) {
         return std::unexpected(std::move(with_added.error()));
     }
-    auto final_lists = remove_packages(*with_added, settings.excluded_packages);
+    auto excluded = settings.excluded_packages;
+    // left out already
+    std::erase_if(excluded, [&](const std::string& package) { return std::ranges::find(together.left_out, package) != together.left_out.end(); });
+    auto final_lists = remove_packages(*with_added, excluded);
     if (!final_lists) {
         return std::unexpected(fmt::format("`excluded_packages`: {}", final_lists.error()));
     }
