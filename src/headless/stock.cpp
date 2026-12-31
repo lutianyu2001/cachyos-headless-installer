@@ -267,6 +267,10 @@ auto boot_loader_packages(const Settings& settings) noexcept -> std::vector<std:
     return packages;
 }
 
+auto installs_recovery(const Settings& settings) noexcept -> bool {
+    return !desktop_names(settings).empty() && std::ranges::find(settings.excluded_packages, kRecovery) == settings.excluded_packages.end();
+}
+
 auto desktop_names(const Settings& settings) noexcept -> std::string {
     // The installer has a list of its own for most desktops; MangoWM gets all its packages from the graphical
     // installer's group.
@@ -586,7 +590,10 @@ auto Stock::rehearse(const Settings& settings) noexcept -> std::expected<void, s
             shell.push_back(fmt::format("cachyos-{}-config", name));
         }
     }
-    const auto boot_loader = boot_loader_packages(settings);
+    auto boot_loader = boot_loader_packages(settings);
+    if (installs_recovery(settings)) {
+        boot_loader.emplace_back(kRecovery);
+    }
 
     // most of the packages at once, so that many files are under way together
     auto together = pacman;

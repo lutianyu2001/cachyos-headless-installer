@@ -35,7 +35,7 @@ user_name = "<USER_NAME>"
 
 ## 分区
 
-列出各个分区及其 `PARTUUID`：
+列出分区及其 `PARTUUID`：
 
 ```sh
 lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID
@@ -43,8 +43,8 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID
 
 | 设置项 | 值 |
 |-|-|
-| `root` | 要安装到的分区；**该分区会被格式化** |
-| `esp` | EFI 系统分区；只会在其中安装 CachyOS 的引导加载程序 |
+| `root` | 用于安装的分区；**该分区会被格式化** |
+| `esp` | EFI 系统分区；其中只会放入 CachyOS 的引导加载程序和恢复镜像 |
 
 `root` 和 `esp` 必须位于同一块磁盘上。也可以直接写 `/dev/nvme0n1p5` 这样的设备。
 
@@ -119,14 +119,16 @@ boot_entry = "last"
 | `boot_loader` | |
 |-|-|
 | `grub` | 将内核保存在根分区中 |
-| `systemd-boot`, `limine` | 将内核保存在 EFI 系统分区中，因此该分区需要为它们留出空间 |
-| `refind` | 做法相同，但只能通过启动项或其他启动菜单启动 |
+| `systemd-boot`、`limine` | 将内核保存在 EFI 系统分区中，该分区需要为内核预留空间 |
+| `refind` | 与上一项相同，且只能通过启动项或其他启动菜单启动 |
 
 | `boot_entry` | |
 |-|-|
 | `last` | 计算机继续启动它当前启动的系统 |
 | `first` | 计算机启动 CachyOS |
-| `none` | 固件中不会添加启动项，CachyOS 需要从其他系统的启动菜单启动 |
+| `none` | 不会向固件添加启动项，CachyOS 由其他系统的启动菜单启动 |
+
+如果使用桌面环境，启动菜单中还会提供 CachyOS 的恢复镜像，用于恢复 btrfs 快照。它会在 EFI 系统分区中占用约 80 MiB 空间。设置 `excluded_packages = ["cachyos-recovery"]` 可将其排除。该软件包日后更新时，会为恢复镜像添加一个启动项，排在启动顺序的末尾。
 
 ## 文件系统与加密
 

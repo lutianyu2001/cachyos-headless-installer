@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: added `post_install_hook`, `net_profiles_url`, `pacman_conf` and the
-// parameter `assume_headless`.
+// Modified by Tianyu (Sky) Lu in 2026: added `post_install_hook`, `net_profiles_url`, `pacman_conf`,
+// `recovery` and the parameter `assume_headless`.
 
 #ifndef INSTALLER_CONFIG_HPP
 #define INSTALLER_CONFIG_HPP
@@ -124,6 +124,7 @@ struct InstallerConfig {
     bool chwd{true};
     bool carry_network{true};
     bool os_prober{true};
+    bool recovery{true};
     std::vector<std::string> netinstall_groups{};
 
     // Post-install

@@ -62,6 +62,17 @@ TEST_CASE("boot loader packages test") {
     CHECK_EQ(packages("limine", "xfs"), Names{"limine-mkinitcpio-hook"});
 }
 
+TEST_CASE("recovery image test") {
+    headless::Settings settings{};
+    settings.desktops = {"kde"};
+    CHECK(headless::installs_recovery(settings));
+    settings.excluded_packages = {"cachyos-fish-config", "cachyos-recovery"};
+    CHECK_FALSE(headless::installs_recovery(settings));
+    settings.excluded_packages.clear();
+    settings.desktops = {"none"};
+    CHECK_FALSE(headless::installs_recovery(settings));
+}
+
 TEST_CASE("desktop names test") {
     headless::Settings settings{};
     const auto names = [&](Names desktops) {

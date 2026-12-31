@@ -366,6 +366,7 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     // for Limine the installer would look for other systems itself, with a program that is not here; GRUB's own
     // default is left to it
     config.os_prober         = settings.boot_loader != "limine"sv;
+    config.recovery          = installs_recovery(settings);
     config.hw_clock          = "utc";
     config.net_profiles_url  = fmt::format("file://{}/net-profiles.toml", shared);
     config.pacman_conf       = fmt::format("{}{}", shared, kTargetConfiguration);

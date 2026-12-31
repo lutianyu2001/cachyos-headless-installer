@@ -37,6 +37,8 @@ struct Target {
     std::vector<std::string> own{};
     // MiB that each kernel takes in the EFI system partition, 0 where the kernels stay in the root partition
     int kernel_space{0};
+    // MiB for CachyOS's recovery image, 0 where it is not installed
+    int recovery_space{0};
     // the number of the firmware's entry for the boot loader, empty when there is none
     std::string entry{};
     // the entry of the GRUB of the system that is there now, where the new system brings another boot loader

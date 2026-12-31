@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook` and
-// `pacman_conf`;
+// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook`,
+// `pacman_conf` and `recovery`;
 // the running system's keyboard is left alone.
 
 #ifndef CACHYOS_INSTALLER_TYPES_HPP
@@ -189,6 +189,9 @@ struct InstallContext {
 
     /// When true, GRUB's os-prober is disabled (no other-OS detection).
     bool disable_os_prober{false};
+
+    /// When true, a desktop install gets CachyOS's recovery image.
+    bool recovery{true};
 
     /// Optional netinstall group names.
     std::vector<std::string> netinstall_groups;

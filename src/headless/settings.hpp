@@ -16,6 +16,9 @@
 
 namespace headless {
 
+/// CachyOS's recovery image, whose package puts it into the EFI system partition.
+inline constexpr std::string_view kRecovery{"cachyos-recovery"};
+
 struct Settings {
     // the partition that is formatted and installed onto, and the EFI system partition
     std::string root{};

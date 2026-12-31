@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: reads the sample configs from installer-lib/tests/configs/.
+// Modified by Tianyu (Sky) Lu in 2026: reads the sample configs from installer-lib/tests/configs/;
+// tests `recovery`.
 
 #include "doctest_compatibility.h"
 
@@ -193,6 +194,7 @@ TEST_CASE("config parsing")
             "chwd": true,
             "carry_network": false,
             "os_prober": false,
+            "recovery": false,
             "netinstall_groups": ["Gaming Support", "Office Suite"]
         })"sv);
         REQUIRE(cfg.has_value());
@@ -202,6 +204,7 @@ TEST_CASE("config parsing")
         CHECK(cfg->chwd);
         CHECK(!cfg->carry_network);
         CHECK(!cfg->os_prober);
+        CHECK(!cfg->recovery);
         CHECK_EQ(cfg->netinstall_groups.size(), 2);
 
         auto bare = parse_installer_config(R"({ "menus": 1 })"sv);
@@ -209,6 +212,7 @@ TEST_CASE("config parsing")
         CHECK(!bare->autologin);
         CHECK(bare->carry_network);
         CHECK(bare->os_prober);
+        CHECK(bare->recovery);
         CHECK(bare->user_groups.empty());
         CHECK(bare->netinstall_groups.empty());
     }

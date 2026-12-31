@@ -5,6 +5,7 @@
 #include "headless/files.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
+#include "headless/stock.hpp"
 
 #include <sys/stat.h>     // for stat, S_ISBLK
 #include <sys/statvfs.h>  // for statvfs
@@ -303,8 +304,12 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
         target.own.push_back(target.fallback);
     }
     target.own.insert(target.own.end(), {"./vmlinuz-linux-cachyos*", "./initramfs-linux-cachyos*", "./*-ucode.img"});
+    if (installs_recovery(settings)) {
+        target.own.emplace_back("./EFI/Linux/cachyos-recovery.efi*");
+        target.recovery_space = 80;
+    }
 
-    if (target.kernel_space != 0) {
+    if (target.kernel_space != 0 || target.recovery_space != 0) {
         const auto mounted = work.path() + "/esp";
         fs::create_directory(mounted, failed);
         if (!run({"mount", "-o", "ro", "-t", "vfat", target.esp_dev, mounted}).ok()) {
@@ -312,9 +317,16 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
         }
         struct statvfs room{};
         const bool measured = ::statvfs(mounted.c_str(), &room) == 0;
+        // one that is there is replaced
+        const int recovery = fs::exists(mounted + "/EFI/Linux/cachyos-recovery.efi", failed) ? 0 : target.recovery_space;
         static_cast<void>(run({"umount", mounted}));
         const auto free = measured ? (room.f_bavail * room.f_frsize) >> 20U : 0;
         const auto need = static_cast<unsigned long>(target.kernel_space) * settings.kernels.size();
+        if (free >= need && free < need + static_cast<unsigned long>(recovery)) {
+            return wrong(fmt::format("\"{}\" has {} MiB free; CachyOS's recovery image takes about {} MiB there{}: "
+                                     "`excluded_packages = [\"{}\"]` leaves it out",
+                target.esp_dev, free, recovery, need == 0 ? ""s : fmt::format(", beside about {} MiB of kernels", need), kRecovery));
+        }
         if (free < need) {
             return wrong(fmt::format("\"{}\" has {} MiB free; {} keeps the kernels there, about {} MiB: "
                                      "`boot_loader = \"grub\"` does not",
@@ -355,6 +367,9 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     msg2(fmt::format("boot loader ({}) into: {} (EFI system partition){}{}", settings.boot_loader, target.esp_dev,
         target.kernel_space != 0 ? ", with the kernels" : "",
         target.fallback.empty() ? "" : ", and as \"EFI/Boot/bootx64.efi\""));
+    if (target.recovery_space != 0) {
+        msg2(fmt::format("CachyOS's recovery image into: {}, about {} MiB", target.esp_dev, target.recovery_space));
+    }
     if (!target.stale.empty()) {
         warning(fmt::format("the firmware's entry Boot{0} starts the GRUB of the system that is there now, which the "
                             "install leaves without a system: remove the entry afterwards with `efibootmgr -b {0} -B`",

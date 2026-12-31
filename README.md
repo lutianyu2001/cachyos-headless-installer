@@ -33,6 +33,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
   -> format and install onto: /dev/nvme0n1p5 (100G, now: btrfs, CachyOS)
   -> as: btrfs
   -> boot loader (grub) into: /dev/nvme0n1p1 (EFI system partition), and as "EFI/Boot/bootx64.efi"
+  -> CachyOS's recovery image into: /dev/nvme0n1p1, about 80 MiB
   -> boot entry of the firmware: none is added or changed
   -> left as it is: everything else on "/dev/nvme0n1"
   -> the system: desktop kde, linux-cachyos, linux-cachyos-lts, zh_CN.UTF-8, America/New_York, host cachy, user alice (/usr/bin/zsh)

@@ -617,6 +617,8 @@ auto write_package_lists(const Settings& settings, const std::string& index, con
         return std::unexpected(std::move(with_added.error()));
     }
     auto excluded = settings.excluded_packages;
+    // on none of the lists: the installer adds it by itself, unless told not to
+    std::erase(excluded, kRecovery);
     // left out already
     std::erase_if(excluded, [&](const std::string& package) { return std::ranges::find(together.left_out, package) != together.left_out.end(); });
     auto final_lists = remove_packages(*with_added, excluded);

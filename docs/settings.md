@@ -47,7 +47,7 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID
 | Setting | Value |
 |-|-|
 | `root` | the partition to install onto; **it is formatted** |
-| `esp` | the EFI system partition; it only gets CachyOS's boot loader |
+| `esp` | the EFI system partition; it only gets CachyOS's boot loader and recovery image |
 
 Both have to be on one disk. A device such as `/dev/nvme0n1p5` does too.
 
@@ -131,6 +131,10 @@ boot_entry = "last"
 | `last` | the computer goes on starting what it starts now |
 | `first` | the computer starts CachyOS |
 | `none` | the firmware gets no entry: CachyOS is started from another system's boot menu |
+
+With a desktop, the boot menu also offers CachyOS's recovery image, which restores snapshots of btrfs. It takes about
+80 MiB of the EFI system partition; `excluded_packages = ["cachyos-recovery"]` leaves it out. A later update of that
+package adds a boot entry for the image, last in the boot order.
 
 ## File System and Encryption
 

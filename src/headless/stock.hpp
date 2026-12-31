@@ -50,6 +50,10 @@ inline constexpr std::string_view kTargetConfiguration{"/target-pacman.conf"};
 /// The packages the installer installs with the boot loader, after everything else.
 [[nodiscard]] auto boot_loader_packages(const Settings& settings) noexcept -> std::vector<std::string>;
 
+/// Whether the install puts CachyOS's recovery image into the EFI system partition: with a desktop, unless
+/// `excluded_packages` names its package.
+[[nodiscard]] auto installs_recovery(const Settings& settings) noexcept -> bool;
+
 /// The desktops as the installer takes them, empty where it installs none.
 [[nodiscard]] auto desktop_names(const Settings& settings) noexcept -> std::string;
 

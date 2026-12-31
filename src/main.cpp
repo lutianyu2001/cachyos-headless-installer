@@ -39,8 +39,8 @@ namespace {
 
 constexpr std::string_view kUsage = R"(Installs CachyOS onto one partition of this computer, without anyone attending it: the settings come from a
 file, and whatever the file leaves out is asked at the start. Only that partition is formatted, and only CachyOS's
-boot loader is written to the EFI system partition; other systems on the disk stay as they are. Everything is
-downloaded before anything is changed, and the install itself needs no connection to the internet.
+boot loader and recovery image are written to the EFI system partition; other systems on the disk stay as they are.
+Everything is downloaded before anything is changed, and the install itself needs no connection to the internet.
 
 Usage:
   cachyos-headless-installer <SETTINGS>                   asks what is missing, shows the plan, and asks whether to

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: added `assume_headless`; passes `post_install_hook`,
-// `net_profiles_url` and `pacman_conf` on.
+// Modified by Tianyu (Sky) Lu in 2026: added `assume_headless` and `recovery`; passes
+// `post_install_hook`, `net_profiles_url` and `pacman_conf` on.
 
 #include "cachyos/installer_config.hpp"
 
@@ -103,6 +103,7 @@ constexpr std::array kKnownKeys{
     "chwd"sv,
     "carry_network"sv,
     "os_prober"sv,
+    "recovery"sv,
     "netinstall_groups"sv,
     "config_version"sv,
 };
@@ -291,6 +292,7 @@ auto parse_installer_config(std::string_view json_content, bool assume_headless)
              {"chwd", &config.chwd},
              {"carry_network", &config.carry_network},
              {"os_prober", &config.os_prober},
+             {"recovery", &config.recovery},
          }) {
         if (auto err = parse_optional_bool(doc, key, *out)) {
             return std::unexpected(std::move(*err));
@@ -625,6 +627,7 @@ auto installer_config_to_inputs(const InstallerConfig& cfg) noexcept
     inputs.ctx.install_chwd_profiles = cfg.chwd;
     inputs.ctx.carry_live_network    = cfg.carry_network;
     inputs.ctx.disable_os_prober     = !cfg.os_prober;
+    inputs.ctx.recovery              = cfg.recovery;
     inputs.ctx.netinstall_groups     = cfg.netinstall_groups;
     inputs.ctx.post_install_script   = cfg.post_install.value_or("");
     inputs.ctx.post_install_hook     = cfg.post_install_hook;
