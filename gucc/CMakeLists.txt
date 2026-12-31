@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.25)
 ## name and version
 ##
 project(gucc
-        VERSION 0.0.1
+        VERSION ${CMAKE_PROJECT_VERSION}
         LANGUAGES CXX)
 
 

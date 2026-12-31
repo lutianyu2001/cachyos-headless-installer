@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.25)
 ## name and version
 ##
 project(cachyos-installer-lib
-        VERSION 0.1.0
+        VERSION ${CMAKE_PROJECT_VERSION}
         LANGUAGES CXX)
 
 cos_add_library(${PROJECT_NAME} EXPORT_MACRO CACHYOS_INSTALLER EXPORT_HEADER cachyos/export.hpp NAMESPACE cachyos SOURCES
