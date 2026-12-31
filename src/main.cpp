@@ -127,8 +127,8 @@ int main(int argc, char** argv) {
     utils::id_system();
 
     if (!utils::handle_connection()) {
-        error_inter("An active network connection could not be detected, please connect and restart the installer.\n");
-        return 0;
+        error_inter("Could not reach https://cachyos.org. Check DNS, proxy settings and TLS certificates. See /tmp/cachyos-install.log for details.\n");
+        return 1;
     }
 
     // version and server mode logged earlier
