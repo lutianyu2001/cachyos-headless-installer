@@ -103,7 +103,8 @@ auto network_carryover(const InstallContext& ctx) noexcept -> std::int32_t;
 [[nodiscard]] auto initramfs(const InstallContext& ctx) noexcept
     -> std::expected<void, std::string>;
 
-/// Install the configured bootloader.
+/// Install the bootloader, then CachyOS recovery for desktop installs.
+/// On UEFI, recovery needs the ESP mounted and listed in the target fstab.
 [[nodiscard]] auto bootloader(const InstallContext& ctx) noexcept
     -> std::expected<void, std::string>;
 

@@ -56,9 +56,14 @@ TEST_CASE("make swap formats + activates")
 {
     install_noop_logger();
     ScopedCommandStub stub;
+    stub.on_exact("/usr/bin/wipefs --no-act --all --quiet -- /dev/sda3"s, {});
     stub.on_prefix("/usr/bin/mkswap "s, {});
     stub.on_prefix("/usr/bin/swapon "s, {});
 
     REQUIRE(gucc::swap::make_swap_partition(gucc::fs::Partition{.fstype = "linuxswap"s, .mountpoint = ""s, .device = "/dev/sda3"s}));
-    REQUIRE_EQ(stub.command_lines(), Lines{"/usr/bin/mkswap /dev/sda3", "/usr/bin/swapon /dev/sda3"});
+    REQUIRE_EQ(stub.command_lines(), Lines{
+                                         "/usr/bin/wipefs --no-act --all --quiet -- /dev/sda3",
+                                         "/usr/bin/mkswap /dev/sda3",
+                                         "/usr/bin/swapon /dev/sda3",
+                                     });
 }

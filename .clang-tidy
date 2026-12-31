@@ -2,21 +2,21 @@ Checks: '-*,
          bugprone-*,
          cert-*,
          clang-analyzer-*,
+         concurrency-thread-canceltype-asynchronous,
          cppcoreguidelines-*,
          fuchsia-multiple-inheritance,
          google-*,
-         hicpp-*,
          misc-*,
          modernize-*,
          performance-*,
+         portability-no-assembler,
+         portability-std-allocator-const,
+         portability-template-virtual-member-function,
          readability-*,
          -bugprone-easily-swappable-parameters,
          -bugprone-exception-escape,
          -bugprone-unchecked-optional-access,
-         -cert-dcl21-cpp,
-         -cert-dcl58-cpp,
          -cert-err58-cpp,
-         -cert-env33-c,
          -cert-err33-c,
          -clang-analyzer-optin.cplusplus.VirtualCall,
          -cppcoreguidelines-avoid-c-arrays,
@@ -29,12 +29,6 @@ Checks: '-*,
          -cppcoreguidelines-pro-bounds-pointer-arithmetic,
          -cppcoreguidelines-pro-type-reinterpret-cast,
          -cppcoreguidelines-pro-type-union-access,
-         -hicpp-avoid-c-arrays,
-         -hicpp-member-init,
-         -hicpp-uppercase-literal-suffix,
-         -hicpp-move-const-arg,
-         -hicpp-named-parameter,
-         -hicpp-no-array-decay,
          -misc-include-cleaner,
          -misc-no-recursion,
          -modernize-avoid-c-arrays,
@@ -60,3 +54,21 @@ CheckOptions:
     value: '1'
   - key: readability-redundant-access-specifiers.CheckFirstDeclaration
     value: '1'
+  - key: readability-identifier-naming.EnumCase
+    value: 'CamelCase'
+  - key: readability-identifier-naming.UnionCase
+    value: 'CamelCase'
+  - key: readability-identifier-naming.NamespaceCase
+    value: 'lower_case'
+  - key: readability-identifier-naming.FunctionCase
+    value: 'lower_case'
+  - key: readability-identifier-naming.MethodCase
+    value: 'lower_case'
+  - key: readability-identifier-naming.ParameterCase
+    value: 'lower_case'
+  - key: readability-identifier-naming.MemberCase
+    value: 'lower_case'
+  - key: readability-identifier-naming.PrivateMemberCase
+    value: 'lower_case'
+  - key: readability-identifier-naming.PrivateMemberPrefix
+    value: 'm_'

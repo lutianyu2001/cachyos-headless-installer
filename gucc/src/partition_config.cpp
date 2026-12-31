@@ -7,6 +7,8 @@
 #include "gucc/io_utils.hpp"
 #include "gucc/string_utils.hpp"
 
+#include "detail/block_device.hpp"
+
 #include <ranges>       // for ranges::*
 #include <string>       // for string_literals
 #include <string_view>  // for string_view_literals
@@ -186,6 +188,11 @@ auto get_mkfs_command(FilesystemType fs_type) noexcept -> std::string_view {
 //     if (mkfs_cmd.empty()) {
 //         return make_error(ErrorCode::Unsupported, FMT_COMPILE("no mkfs command for {} ({})"), filesystem_type_to_string(fs_type), device);
 //     }
+//
+//     if (auto res = disk::detail::check_device_access(device); !res) {
+//         return res;
+//     }
+//
 //     auto argv = utils::words(mkfs_cmd) | std::ranges::to<std::vector<std::string>>();
 //     argv.emplace_back(device);
 //     return utils::exec_or_error(argv, fmt::format(FMT_COMPILE("format {}"), device));

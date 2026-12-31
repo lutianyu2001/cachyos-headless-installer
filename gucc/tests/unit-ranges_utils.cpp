@@ -28,6 +28,18 @@ static_assert(!utils::index_of(kNumbers, 9));
 static_assert(utils::index_if(kNumbers, [](int n) { return n > 3; }) == 2U);
 static_assert(utils::find_optional(kNumbers, 4) == 4);
 
+static_assert([] {
+    struct Entry {
+        int key;
+        void operator&() const = delete;
+    };
+
+    std::array entries{Entry{1}, Entry{2}};
+    const auto& view = entries;
+    return utils::find_ptr(entries, 2, &Entry::key) == entries.data() + 1
+        && utils::find_if_ptr(view, [](int key) { return key == 1; }, &Entry::key) == view.data();
+}());
+
 TEST_CASE("ranges utils")
 {
     std::vector<Item> items{{.name = "a", .value = 1}, {.name = "b", .value = 2}};
