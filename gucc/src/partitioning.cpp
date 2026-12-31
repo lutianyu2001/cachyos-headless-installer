@@ -4,6 +4,8 @@
 #include "gucc/string_utils.hpp"
 #include "gucc/system_query.hpp"
 
+#include "detail/block_device.hpp"
+
 #include <algorithm>    // for stable_partition, any_of, count, count_if, find
 #include <array>        // for array
 #include <functional>   // for not_fn
@@ -47,13 +49,12 @@ constexpr auto is_fill_size(std::string_view size) noexcept -> bool {
 
 // single sfdisk command line
 constexpr auto to_sfdisk_line(const gucc::fs::Partition& part, bool is_efi) noexcept -> std::string {
-    const auto fs_type = gucc::fs::string_to_filesystem_type(part.fstype);
+    const auto fs_type                       = gucc::fs::string_to_filesystem_type(part.fstype);
     static constexpr auto SD_GPT_ROOT_X86_64 = "4f68bce3-e8cd-4db1-96e7-fbcaf984b709"sv;
 
     // L - alias 'linux'. Linux
     // U - alias 'uefi'. EFI System partition
-    auto line = fmt::format(FMT_COMPILE("type={}"), (part.is_root() && is_efi) ?
-        SD_GPT_ROOT_X86_64 : gucc::fs::get_sfdisk_type_alias(fs_type));
+    auto line = fmt::format(FMT_COMPILE("type={}"), (part.is_root() && is_efi) ? SD_GPT_ROOT_X86_64 : gucc::fs::get_sfdisk_type_alias(fs_type));
 
     // The field size= support '+' and '-' in the same way as Unnamed-fields
     // format. The default value of size indicates "as much as possible";
@@ -128,7 +129,13 @@ auto gen_sfdisk_command(const std::vector<fs::Partition>& partitions, bool is_ef
 }
 
 auto run_sfdisk_part(std::string_view commands, std::string_view device) noexcept -> Result<void> {
-    if (auto res = utils::exec_or_error_with_input({"/usr/bin/sfdisk"s, "-w"s, "always"s, "-W"s, "always"s, std::string{device}}, commands, "partition disk"sv); !res) {
+    if (auto res = detail::check_block_device(device); !res) {
+        return res;
+    }
+
+    // drain partition events from sgdisk before sfdisk checks for busy disk
+    utils::settle_devices();
+    if (auto res = utils::exec_or_error_with_input({"/usr/bin/sfdisk"s, "--lock"s, "-w"s, "always"s, "-W"s, "always"s, std::string{device}}, commands, "partition disk"sv); !res) {
         return res;
     }
     // let the new partition nodes/links appear before anyone formats them
@@ -137,12 +144,15 @@ auto run_sfdisk_part(std::string_view commands, std::string_view device) noexcep
 }
 
 auto erase_disk(std::string_view device) noexcept -> Result<void> {
+    if (auto res = detail::check_device_access(device); !res) {
+        return res;
+    }
     const auto dev = std::string{device};
     const std::array steps{
         // 1. zero the first sector
         std::vector{"/usr/bin/dd"s, "if=/dev/zero"s, fmt::format(FMT_COMPILE("of={}"), device), "bs=512"s, "count=1"s},
         // 2. drop every filesystem/raid/partition-table signature
-        std::vector{"/usr/bin/wipefs"s, "-af"s, dev},
+        std::vector{"/usr/bin/wipefs"s, "--lock"s, "-a"s, dev},
         // 3. destroy GPT and MBR data structures
         std::vector{"/usr/bin/sgdisk"s, "-Zo"s, dev},
     };
@@ -155,6 +165,9 @@ auto erase_disk(std::string_view device) noexcept -> Result<void> {
 }
 
 auto secure_wipe(std::string_view device) noexcept -> Result<void> {
+    if (auto res = detail::check_device_access(device); !res) {
+        return res;
+    }
     return utils::exec_or_error(std::vector{"/usr/bin/wipe"s, "-Ifre"s, std::string{device}}, "wipe device"sv);
 }
 

@@ -23,6 +23,7 @@ cos_add_library(${PROJECT_NAME} EXPORT_MACRO GUCC EXPORT_HEADER gucc/export.hpp 
    src/repos.cpp
    src/initcpio.cpp
    src/block_devices.cpp
+   src/device_status.cpp
    src/crypto_detection.cpp
    src/partition_config.cpp
    src/partitioning.cpp

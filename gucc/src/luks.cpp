@@ -3,6 +3,7 @@
 #include "gucc/io_utils.hpp"
 #include "gucc/string_utils.hpp"
 
+#include "detail/block_device.hpp"
 #include "detail/initcpio_impl.hpp"
 
 #include <cstddef>  // for size_t
@@ -77,6 +78,10 @@ auto luks_close(std::string_view luks_name) noexcept -> Result<void> {
 }
 
 auto luks_format(LuksVersion version, std::string_view luks_pass, std::string_view partition, std::string_view additional_flags) noexcept -> Result<void> {
+    if (auto res = disk::detail::check_device_access(partition); !res) {
+        return res;
+    }
+
     const auto name = version_name(version);
     auto cmd        = fmt::format(FMT_COMPILE("cryptsetup -q {} --type {} luksFormat {}"), additional_flags, name, partition);
     return run_with_passphrase(cmd, luks_pass, "format luks partition"sv);

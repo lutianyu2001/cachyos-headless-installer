@@ -4,6 +4,8 @@
 #include "gucc/process.hpp"
 #include "gucc/string_utils.hpp"
 
+#include "detail/block_device.hpp"
+
 #include <filesystem>    // for permissions
 #include <string>        // for string
 #include <system_error>  // for error_code
@@ -40,6 +42,10 @@ auto make_swapfile(std::string_view root_mountpoint, std::string_view swap_size)
 }
 
 auto make_swap_partition(const fs::Partition& swap_partition) noexcept -> Result<void> {
+    if (auto res = disk::detail::check_device_access(swap_partition.device); !res) {
+        return res;
+    }
+
     if (auto res = utils::exec_or_error({"/usr/bin/mkswap"s, swap_partition.device}, "make swap partition"sv); !res) {
         return res;
     }

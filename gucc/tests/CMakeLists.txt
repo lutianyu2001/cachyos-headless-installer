@@ -6,6 +6,10 @@ add_library(doctest_main OBJECT unit.cpp)
 target_compile_features(doctest_main PUBLIC cxx_std_26)
 target_link_libraries(doctest_main PRIVATE doctest::doctest)
 
+add_library(test_device_status OBJECT device_status.cpp)
+target_include_directories(test_device_status PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_device_status PRIVATE project_warnings project_options gucc::testing)
+
 #############################################################################
 # one executable for each unit test file
 #############################################################################
@@ -20,6 +24,9 @@ foreach(file ${files})
     string(REGEX REPLACE "unit-([^$]+)" "test-\\1" testcase ${file_basename})
 
     add_executable(${testcase} $<TARGET_OBJECTS:doctest_main> ${file})
+    if(testcase MATCHES "^test-(partition_config_format|swap|host_commands_stubbed)$")
+        target_link_libraries(${testcase} PRIVATE test_device_status)
+    endif()
     target_include_directories(${testcase} PRIVATE ${GUCC_TOP_DIR}/gucc/src)
     target_compile_definitions(${testcase} PRIVATE DOCTEST_CONFIG_SUPER_FAST_ASSERTS)
     target_compile_options(${testcase} PRIVATE
