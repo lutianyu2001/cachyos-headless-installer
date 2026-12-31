@@ -18,6 +18,9 @@ void watch_signals() noexcept;
 /// The signal that came, 0 when none did.
 [[nodiscard]] auto interrupted() noexcept -> int;
 
+/// The signal that came is dealt with: the program goes on.
+void forget_signal() noexcept;
+
 /// The process to kill when such a signal comes, 0 for none.
 void kill_on_signal(pid_t process) noexcept;
 

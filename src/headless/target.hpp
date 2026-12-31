@@ -55,6 +55,12 @@ struct Target {
 /// Shows what the install will do.
 void show_plan(const Settings& settings, const Target& target) noexcept;
 
+/// Whether both partitions the settings name are on this computer.
+[[nodiscard]] auto on_this_computer(const Settings& settings) noexcept -> bool;
+
+/// What is installed, in one line.
+[[nodiscard]] auto system_named(const Settings& settings) noexcept -> std::string;
+
 /// A directory of the program's own, in memory under `/run` unless told where: removed with what is still
 /// mounted in it when it goes.
 class WorkDirectory final {

@@ -5,7 +5,9 @@
 
 #include "definitions.hpp"
 
+#include "headless/ask.hpp"
 #include "headless/boot_entry.hpp"
+#include "headless/download_directory.hpp"
 #include "headless/environment.hpp"
 #include "headless/format.hpp"
 #include "headless/install.hpp"
@@ -19,11 +21,12 @@
 #include <fcntl.h>   // for open, O_WRONLY, O_CREAT, O_TRUNC, O_CLOEXEC
 #include <unistd.h>  // for geteuid, execvp, close
 
-#include <chrono>       // for seconds
+#include <csignal>      // for SIGINT
 #include <filesystem>   // for exists, is_directory
+#include <memory>       // for unique_ptr
 #include <string>       // for string
 #include <string_view>  // for string_view
-#include <thread>       // for sleep_for
+#include <utility>      // for move
 #include <vector>       // for vector
 
 #include <fmt/format.h>
@@ -36,38 +39,39 @@ namespace {
 
 constexpr std::string_view kUsage = R"(Installs CachyOS onto one partition of this computer, without anyone attending it: the settings come from a
 file, and whatever the file leaves out is asked at the start. Only that partition is formatted, and only CachyOS's
-boot loader is written to the EFI system partition; other systems on the disk stay as they are.
+boot loader is written to the EFI system partition; other systems on the disk stay as they are. Everything is
+downloaded before anything is changed, and the install itself needs no connection to the internet.
 
 Usage:
-  cachyos-headless-installer <SETTINGS>           asks what is missing, shows the plan, and installs once both
-                                                  questions are answered with \"yes\"
-  cachyos-headless-installer --yes <SETTINGS>     installs without the two questions
-  cachyos-headless-installer --check <SETTINGS>   checks the settings and the partitions, changes nothing
+  cachyos-headless-installer <SETTINGS>                   asks what is missing, shows the plan, and asks whether to
+                                                          install or only to download
+  cachyos-headless-installer --yes <SETTINGS>             downloads and installs without asking
+  cachyos-headless-installer --download-only <SETTINGS>   downloads what the install needs, installs nothing
+  cachyos-headless-installer --check <SETTINGS>           checks the settings and the partitions, changes nothing
 
-  --cache-dir <DIR>   keep what is downloaded (CachyOS's root file system, the packages) in <DIR> for another run
-  --version           print the version
-  --licenses          print the licences of the program and of the libraries built into it
-  --help              print this
+  --download-dir <DIR>  where the downloaded files go and are looked for: "cachyos_downloads" beside the program
+                        unless given
+  --any-computer        with `--download-only`: download for computers with other hardware than this one
+  --version             print the version
+  --licenses            print the licences of the program and of the libraries built into it
+  --help                print this
 
 <SETTINGS> is a TOML file, which may take its values from other files with `extends`. Runs as root, on a computer
-started in UEFI mode, with a connection to the internet.
+started in UEFI mode. Without a connection to the internet it installs from the files downloaded before.
 )";
 
 constexpr auto kLog = "/var/log/cachyos-headless-installer.log"sv;
-// what pacman says when a mirror fails in the middle of the downloads, or serves a database it is updating
-constexpr auto kDownloadFailures = {"failed retrieving file"sv, "download library error"sv, "failed to synchronize all databases"sv};
 
 // what an install that was cut short leaves open in the kernel, and a kernel module loaded for the install
 class Kernel final {
  public:
-    Kernel(headless::Environment& environment, const headless::Settings& settings) noexcept
-      : m_environment(environment), m_settings(settings) { }
+    explicit Kernel(const headless::Settings& settings) noexcept : m_settings(settings) { }
     ~Kernel() {
         std::error_code failed{};
         const bool pool   = m_settings.root_file_system == "zfs"sv && fs::is_directory(fmt::format("/proc/spl/kstat/zfs/{}", headless::kPool), failed);
         const bool mapped = m_settings.root_file_system != "zfs"sv && fs::exists(fmt::format("/dev/mapper/{}", headless::kMapper), failed);
-        if (m_installing && (pool || mapped)) {
-            static_cast<void>(m_environment.run([&] {
+        if (m_environment != nullptr && (pool || mapped)) {
+            static_cast<void>(m_environment->run([&] {
                 headless::release(m_settings);
                 return 0;
             }));
@@ -93,16 +97,52 @@ class Kernel final {
         }
         return true;
     }
-    void installing() noexcept { m_installing = true; }
+    void installing(headless::Environment& environment) noexcept { m_environment = &environment; }
 
  private:
-    headless::Environment& m_environment;
     const headless::Settings& m_settings;
     std::string m_loaded{};
-    bool m_installing{false};
+    // where the install runs, once it does
+    headless::Environment* m_environment{nullptr};
 };
 
-auto install(const headless::Prepared& prepared, const std::string& cache) noexcept -> int {
+// what a status says that no message was printed for: the program itself was at fault
+auto crash(int status) noexcept -> std::string {
+    return status > 128 ? fmt::format(" (it was ended by signal {})", status - 128) : ""s;
+}
+
+enum class Wish : unsigned char { GoOn, Leave, Stop };
+
+// what the user wants who interrupted the download
+auto ask_wish() noexcept -> Wish {
+    using namespace headless;
+    if (interrupted() != SIGINT || !can_ask()) {
+        return Wish::Leave;
+    }
+    forget_signal();
+    fmt::print("\n");
+    msg("The download is paused; nothing was changed");
+    msg2("Enter: go on");
+    msg2("\"leave\": end here and keep what was downloaded, for another run");
+    msg2("\"stop\", or Ctrl+C again: end here and delete what this run downloaded");
+    while (true) {
+        const auto answer = ask_line("Go on, leave or stop");
+        if (!answer) {
+            return interrupted() != 0 ? Wish::Stop : Wish::Leave;
+        }
+        if (*answer == "stop"sv) {
+            return Wish::Stop;
+        }
+        if (answer->empty()) {
+            return Wish::GoOn;
+        }
+        if (*answer == "leave"sv) {
+            return Wish::Leave;
+        }
+    }
+}
+
+auto install(const headless::Prepared& prepared, headless::DownloadDirectory& downloads) noexcept -> int {
     using namespace headless;
     const auto& settings = prepared.settings;
     const auto& target   = prepared.target;
@@ -118,49 +158,93 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
         return interrupted() != 0 ? 128 + interrupted() : 1;
     };
 
-    msg("Preparing the environment of the install");
-    auto environment = Environment::make(log, cache);
-    if (!environment) {
-        return stopped(environment.error());
-    }
-    Kernel kernel{**environment, settings};
-    if (settings.root_file_system == "zfs"sv && !kernel.load("zfs")) {
-        return stopped("the ZFS kernel module does not load");
-    }
-    if (settings.root_file_system != "zfs"sv && settings.encrypt_root && !kernel.load("dm_crypt")) {
-        return stopped("the kernel module for encrypted devices (dm_crypt) does not load");
-    }
-    const auto& shared = (*environment)->shared();
-    if ((*environment)->run([&] { return make_ready(prepared, shared, (*environment)->direct()); }) != 0) {
-        return stopped("could not prepare the install; nothing was changed");
+    // before the download: without them there is nothing to download for
+    std::unique_ptr<Environment> environment{};
+    Kernel kernel{settings};
+    if (!prepared.download_only) {
+        if (settings.root_file_system == "zfs"sv && !kernel.load("zfs")) {
+            return stopped("the ZFS kernel module does not load");
+        }
+        if (settings.root_file_system != "zfs"sv && settings.encrypt_root && !kernel.load("dm_crypt")) {
+            return stopped("the kernel module for encrypted devices (dm_crypt) does not load");
+        }
     }
 
+    // ------------------------------------------------------------ everything that needs the internet
+    constexpr auto pacman_lock = "/var/lib/pacman/db.lck"sv;
+    std::error_code failed{};
+    const bool locked_before = fs::exists(pacman_lock, failed);
+    for (bool go_on{false};; go_on = true) {
+        msg("Downloading everything the install needs");
+        msg2(fmt::format("into: {}", downloads.path()));
+        const bool connected = online();
+        std::string problem{};
+        if (interrupted() == 0) {
+            if (!connected) {
+                if (downloads.finished_on().empty()) {
+                    return stopped("there is no connection to the internet, and the download directory does not hold what an install needs");
+                }
+                msg2(fmt::format("no connection to the internet: using what was downloaded on {}", downloads.finished_on()));
+            }
+            auto made = Environment::make(log, downloads.path(), connected, prepared.any_computer);
+            if (made) {
+                environment = std::move(*made);
+                const Readying how{.direct = environment->direct(), .online = connected, .go_on = go_on};
+                if (const int status = environment->run([&] { return make_ready(prepared, environment->shared(), how); }); status != 0) {
+                    problem = fmt::format("could not prepare the install{}; nothing was changed", crash(status));
+                } else if (connected) {
+                    keep_newest_image(downloads.path());
+                }
+            } else {
+                problem = made.error();
+            }
+        }
+        if (interrupted() == 0) {
+            if (!problem.empty()) {
+                return stopped(problem);
+            }
+            break;
+        }
+        // it is made anew from what is downloaded by now: pacman may have been stopped in the middle of its work
+        if (environment && environment->direct() && !locked_before) {
+            fs::remove(pacman_lock, failed);
+        }
+        environment.reset();
+        const int signal = interrupted();
+        switch (ask_wish()) {
+        case Wish::GoOn:
+            continue;
+        case Wish::Leave:
+            msg(fmt::format("Stopped: nothing was changed. What was downloaded is in \"{}\", and another run goes on from there", downloads.path()));
+            ::close(log);
+            return 128 + signal;
+        case Wish::Stop:
+            downloads.discard();
+            msg("Stopped: nothing was changed, and what was downloaded is deleted");
+            ::close(log);
+            return 128 + signal;
+        }
+    }
+    const auto size = fmt::format("{} MiB", (downloads.size() + (1ULL << 20) - 1) >> 20);
+    if (prepared.download_only) {
+        ::close(log);
+        msg(fmt::format("Done. Everything the install needs is in \"{}\" ({})", downloads.path(), size));
+        if (prepared.any_computer) {
+            msg2("copy it, this program and the settings to the other computer: beside the program it is found by itself, "
+                 "elsewhere `--download-dir <DIR>` names it");
+        }
+        msg2("the install needs no connection to the internet: run this program with the same settings");
+        return 0;
+    }
+
+    // ------------------------------------------------------------ the install
     const auto before = look_at_others(target);
     if (!before.seen) {
         return stopped("could not read the partition table, the boot entries and the EFI system partition; nothing was changed");
     }
-
-    // A mirror that fails in the middle of the downloads ends the installer. What was downloaded is kept, so the
-    // install is started again, three times at most; any other failure ends it at once.
     msg("Installing CachyOS");
-    kernel.installing();
-    int status{};
-    for (int attempt = 1;; ++attempt) {
-        bool download_failed{false};
-        status = (*environment)->run([&] { return install_once(prepared, shared); }, [&](std::string_view line) {
-            for (const auto failure : kDownloadFailures) {
-                download_failed = download_failed || line.contains(failure);
-            }
-        });
-        if (status == 0 || !download_failed || attempt == 3 || interrupted() != 0) {
-            if (status != 0 && download_failed) {
-                error(fmt::format("the installer could not download the packages, tried {} times", attempt));
-            }
-            break;
-        }
-        msg(fmt::format("Downloading the packages failed: starting the install again (attempt {} of 3)", attempt + 1));
-        std::this_thread::sleep_for(std::chrono::seconds{20});
-    }
+    kernel.installing(*environment);
+    const int status = environment->run([&] { return install_once(prepared, environment->shared()); }, false);
 
     msg("Checking that nothing else changed");
     const auto after = look_at_others(target);
@@ -172,7 +256,7 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
         msg2("the partition table, the boot entries and the other systems' boot files are as they were");
     }
     if (status != 0) {
-        return stopped(fmt::format("the install did not finish, see \"{}\". It can be run again.", kLog));
+        return stopped(fmt::format("the install did not finish{}, see \"{}\". It can be run again.", crash(status), kLog));
     }
 
     const auto entry = set_boot_entry(prepared);
@@ -188,6 +272,7 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
     } else {
         msg2("restart to start it");
     }
+    msg2(fmt::format("the downloaded files are no longer needed and can be deleted: \"{}\" ({})", downloads.path(), size));
     return 0;
 }
 
@@ -196,7 +281,7 @@ auto install(const headless::Prepared& prepared, const std::string& cache) noexc
 int main(int argc, char** argv) {
     using namespace headless;
     std::string settings_file{};
-    std::string cache{};
+    std::string directory{};
     PrepareOptions options{};
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument{argv[i]};
@@ -215,8 +300,12 @@ int main(int argc, char** argv) {
             options.check_only = true;
         } else if (argument == "--yes"sv) {
             options.yes = true;
-        } else if (argument == "--cache-dir"sv && i + 1 < argc) {
-            cache = argv[++i];
+        } else if (argument == "--download-only"sv) {
+            options.download_only = true;
+        } else if (argument == "--any-computer"sv) {
+            options.any_computer = true;
+        } else if (argument == "--download-dir"sv && i + 1 < argc) {
+            directory = argv[++i];
         } else if (argument.starts_with('-') || !settings_file.empty()) {
             error(fmt::format("unknown option \"{}\" (see `--help`)", argument));
             return 1;
@@ -226,6 +315,10 @@ int main(int argc, char** argv) {
     }
     if (settings_file.empty()) {
         error("no settings file given (see `--help`)");
+        return 1;
+    }
+    if (options.any_computer && !options.download_only) {
+        error("`--any-computer` goes with `--download-only`");
         return 1;
     }
     // everything it does needs root
@@ -257,6 +350,12 @@ int main(int argc, char** argv) {
     if (options.check_only) {
         return 0;
     }
-    const int status = install(*prepared, cache);
+    auto downloads = DownloadDirectory::open(directory.empty() ? default_download_directory() : directory);
+    if (!downloads) {
+        error(downloads.error());
+        return 1;
+    }
+    const int status = install(*prepared, *downloads);
+    downloads->hand_over();
     return interrupted() != 0 ? 128 + interrupted() : status;
 }

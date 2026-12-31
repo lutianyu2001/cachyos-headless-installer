@@ -83,6 +83,12 @@ CPMAddPackage(
   EXCLUDE_FROM_ALL YES
 )
 CPMAddPackage(
+  NAME aria2l
+  GITHUB_REPOSITORY lutianyu2001/aria2l
+  GIT_TAG 379b7922b72c753a7ec64b699c006d0bb5b892a4
+  DOWNLOAD_ONLY YES
+)
+CPMAddPackage(
    NAME doctest
    GITHUB_REPOSITORY doctest/doctest
    GIT_TAG v2.5.3
@@ -91,6 +97,8 @@ CPMAddPackage(
 
 # back to the cached setting for our own libraries
 unset(BUILD_SHARED_LIBS)
+
+include(Aria2l)
 
 ##
 ## CONFIGURATION
@@ -114,6 +122,7 @@ add_executable(${PROJECT_NAME}
    src/install_observers.cpp src/install_observers.hpp
    src/headless/ask.cpp src/headless/ask.hpp
    src/headless/boot_entry.cpp src/headless/boot_entry.hpp
+   src/headless/downloads.cpp src/headless/downloads.hpp
    src/headless/environment.cpp src/headless/environment.hpp
    src/headless/files.cpp src/headless/files.hpp
    src/headless/firewall.cpp src/headless/firewall.hpp
@@ -128,6 +137,8 @@ add_executable(${PROJECT_NAME}
    src/headless/run.cpp src/headless/run.hpp
    src/headless/settings.cpp src/headless/settings.hpp
    src/headless/signals.cpp src/headless/signals.hpp
+   src/headless/stock.cpp src/headless/stock.hpp
+   src/headless/download_directory.cpp src/headless/download_directory.hpp
    src/headless/target.cpp src/headless/target.hpp
    src/main.cpp
    )
@@ -172,7 +183,7 @@ if(COS_INSTALLER_BUILD_TESTS)
 endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE project_warnings project_options tui_includes spdlog::spdlog fmt::fmt gucc::gucc cachyos::installer-lib
-   tomlplusplus::tomlplusplus yaml-cpp::yaml-cpp cpr::cpr)
+   tomlplusplus::tomlplusplus yaml-cpp::yaml-cpp cpr::cpr aria2l::aria2l)
 
 option(ENABLE_UNITY "Enable Unity builds of projects" OFF)
 if(ENABLE_UNITY)

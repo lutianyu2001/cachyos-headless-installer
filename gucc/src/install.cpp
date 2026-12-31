@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: base is installed before the other packages.
+// Modified by Tianyu (Sky) Lu in 2026: base is installed before the other packages; the mirrors are not
+// ranked; takes a pacman.conf that is made already.
 
 #include "gucc/install.hpp"
 #include "gucc/error.hpp"
@@ -10,7 +11,6 @@
 #include "gucc/initcpio.hpp"
 #include "gucc/io_utils.hpp"
 #include "gucc/locale.hpp"
-#include "gucc/mirrors.hpp"
 #include "gucc/repos.hpp"
 #include "gucc/string_utils.hpp"
 #include "gucc/systemd_services.hpp"
@@ -106,14 +106,11 @@ auto install_base(const InstallConfig& config) noexcept -> Result<void> {
         return res;
     }
 
-    // 3. Rate mirrors before install
-    if (auto res = gucc::mirrors::rank_mirrors(); !res) {
-        return res;
-    }
-
-    // 4. Create pacman.conf for target pacstrap
+    // 3. Create pacman.conf for target pacstrap
     const RemoveOnExit target_pacman_conf{kTargetPacmanConf};
-    if (auto res = gucc::repos::create_target_pacman_config(config.pacman_conf_base, kTargetPacmanConf); !res) {
+    if (auto res = config.pacman_conf.empty() ? gucc::repos::create_target_pacman_config(config.pacman_conf_base, kTargetPacmanConf)
+                                              : file_utils::copy_file(config.pacman_conf, kTargetPacmanConf);
+        !res) {
         return res;
     }
     // NOTE: workaround to generate the initramfs once
@@ -132,7 +129,7 @@ auto install_base(const InstallConfig& config) noexcept -> Result<void> {
         return make_error(ErrorCode::SubprocessFailed, "pacstrap failed");
     }
 
-    // 5. Copy host files into target
+    // 4. Copy host files into target
     const FileCopyEntry generated_pacman_conf{.source = std::string{kTargetPacmanConf}, .destination = "/etc/pacman.conf"};
     const auto ranked_mirrorlists = kRankedMirrorlists | std::ranges::views::transform([&config](std::string_view name) {
         return FileCopyEntry{
@@ -158,13 +155,13 @@ auto install_base(const InstallConfig& config) noexcept -> Result<void> {
         }
     }
 
-    // 6. Configure mkinitcpio
+    // 5. Configure mkinitcpio
     const auto initcpio_path = utils::target_path(mountpoint, "/etc/mkinitcpio.conf"sv);
     if (auto res = gucc::initcpio::setup_initcpio_config(initcpio_path, config.initcpio_config); !res) {
         return res;
     }
 
-    // 7. Enable required ZFS services, then the ones from config
+    // 6. Enable required ZFS services, then the ones from config
     const auto zfs_services = config.is_zfs ? std::span{kZfsServices} : std::span<const std::string_view>{};
     for (const std::string_view service_name : std::ranges::views::concat(zfs_services, config.services_to_enable)) {
         if (auto res = gucc::services::enable_systemd_service(service_name, mountpoint); !res) {
@@ -172,7 +169,7 @@ auto install_base(const InstallConfig& config) noexcept -> Result<void> {
         }
     }
 
-    // 8. ZFS-specific: copy zpool cachefile
+    // 7. ZFS-specific: copy zpool cachefile
     if (config.is_zfs) {
         return copy_zfs_cachefile(mountpoint);
     }

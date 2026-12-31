@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: added `post_install_hook` and the parameter `assume_headless`.
+// Modified by Tianyu (Sky) Lu in 2026: added `post_install_hook`, `net_profiles_url`, `pacman_conf` and the
+// parameter `assume_headless`.
 
 #ifndef INSTALLER_CONFIG_HPP
 #define INSTALLER_CONFIG_HPP
@@ -111,6 +112,10 @@ struct InstallerConfig {
     std::vector<std::uint16_t> server_extra_tcp_ports{};
     std::vector<std::uint16_t> server_extra_udp_ports{};
     std::optional<std::string> net_profiles_path{};
+    // the lists of packages themselves, in place of the ones on the internet
+    std::optional<std::string> net_profiles_url{};
+    // pacman's configuration for the new system, in place of one generated for this processor
+    std::optional<std::string> pacman_conf{};
 
     // Optionals
     bool autologin{false};

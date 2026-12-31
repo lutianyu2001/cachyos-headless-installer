@@ -46,6 +46,8 @@ class Silence final {
 auto read_line() noexcept -> std::optional<std::string> {
     std::string line{};
     if (!std::getline(std::cin, line)) {
+        // a signal ends one read, not the ones after it
+        std::cin.clear();
         return std::nullopt;
     }
     return line;

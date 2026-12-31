@@ -6,7 +6,7 @@
 # leaves it in <DIR> (with Docker: `docker build -f Containerfile --output <DIR> .`). Its tests:
 #   podman build --target test .
 FROM docker.io/library/alpine:edge AS build
-RUN apk add --no-cache build-base cmake ninja git linux-headers pkgconf openssl-dev openssl-libs-static
+RUN apk add --no-cache build-base cmake ninja git linux-headers pkgconf openssl-dev openssl-libs-static cargo
 COPY . /src
 RUN git config --global --add safe.directory /src \
  && cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_CXX_FLAGS='-O2 -DNDEBUG' \

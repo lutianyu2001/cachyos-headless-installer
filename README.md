@@ -46,6 +46,8 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - Leaves the partition table, the other partitions and the other systems' boot files as they are, and checks it
 - One static program for any x86_64 Linux system, installed or live
 - Asks everything before it starts, or nothing with `--yes`
+- Downloads everything before it formats, and installs without a network
+- Installs on a computer without internet from files downloaded elsewhere
 - Settings files that extend one another
 - GRUB, systemd-boot, rEFInd or Limine
 - btrfs, XFS, ext4, F2FS or ZFS, encrypted or not
@@ -56,10 +58,10 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 
 - An x86_64 computer started in UEFI mode, whose disk has an EFI system partition and a partition to install onto
 - A Linux system running on it, with `lsblk`, `findmnt`, `blkid`, `sfdisk`, `efibootmgr`, `mount` and `tar`
-- A network connection
+- An internet connection, or [files downloaded before](#installing-without-internet)
 
-Anywhere but on CachyOS's own live system, the install downloads CachyOS's root file system (437 MB) and unpacks it
-into `/var/tmp`, on a live system into memory. It takes 1.3 GB there and is removed when the install ends.
+The downloaded files take about 3.2 GB with KDE. Anywhere but on CachyOS's own live system, the install also takes
+1.2 GB in `/var/tmp` until it ends, on a live system in memory.
 
 ## Installation
 
@@ -93,7 +95,7 @@ Either leaves `cachyos-headless-installer` in `<DIR>`.
 ## Usage
 
 ```text
-cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
+cachyos-headless-installer [--check | --download-only | --yes] [--download-dir <DIR>] <SETTINGS>
 ```
 
 - `<SETTINGS>` **[Required]**
@@ -101,9 +103,13 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
 - `--check`
     - Checks the settings and the partitions and shows the plan; changes nothing
 - `--yes`
-    - Installs without asking
-- `--cache-dir <DIR>`
-    - Keeps what is downloaded in `<DIR>` for another run
+    - Downloads and installs without asking
+- `--download-only`
+    - Downloads what the install needs and installs nothing
+- `--any-computer`
+    - With `--download-only`, downloads for computers with other hardware too
+- `--download-dir <DIR>` (default: `cachyos_downloads` beside the program)
+    - Where the downloaded files go and are looked for
 - `--licenses`
     - Prints the licences of the program and of the libraries built into it
 
@@ -121,11 +127,32 @@ Recommended order:
    sudo ./cachyos-headless-installer <SETTINGS>
    ```
 
-The install asks for what `<SETTINGS>` leaves out and for the passwords, shows the plan and asks whether to go on.
-It then names the partition it is about to format and asks once more.
+It shows the plan and asks whether to install or only to download, then for the passwords, and once more before it
+formats the partition it names.
 
-Its output is kept in `/var/log/cachyos-headless-installer.log`. An install that failed or was interrupted is run
-again the same way.
+Ctrl+C pauses the download. From there it goes on, ends and keeps the files for another run, or ends and deletes them.
+Once the partition is being formatted, an interrupted install has to be run again.
+
+The output is kept in `/var/log/cachyos-headless-installer.log`.
+
+### Installing without Internet
+
+1. On a computer with internet, download with the settings of the other one:
+
+   ```sh
+   sudo ./cachyos-headless-installer --download-only --any-computer <SETTINGS>
+   ```
+
+2. Copy the program, `<SETTINGS>` and `cachyos_downloads` into one directory on the other computer, or onto a USB
+   drive.
+
+3. Install there:
+
+   ```sh
+   sudo ./cachyos-headless-installer <SETTINGS>
+   ```
+
+Settings that name other packages (`desktop`, `kernels`, `additional_packages` and the like) need a new download.
 
 ## Settings
 
@@ -190,6 +217,7 @@ system was installed and started, with LUKS and with ZFS encryption among them.
   [toml++](https://github.com/marzer/tomlplusplus), [yaml-cpp](https://github.com/jbeder/yaml-cpp),
   [RapidJSON](https://github.com/Tencent/rapidjson),
   [CTRE](https://github.com/hanickadot/compile-time-regular-expressions) and [cpr](https://github.com/libcpr/cpr)
+- [aria2l](https://github.com/lutianyu2001/aria2l), which downloads the packages
 
 ## Disclaimer
 

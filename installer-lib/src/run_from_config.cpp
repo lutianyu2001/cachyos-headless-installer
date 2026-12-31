@@ -1,11 +1,14 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: no network is waited for, and the host's own repositories are left alone.
+
 #include "cachyos/run_from_config.hpp"
 #include "cachyos/orchestrator.hpp"
-#include "cachyos/system.hpp"
 
 // import gucc
 #include "gucc/cpu.hpp"
 
-#include <chrono>   // for chrono_literals
 #include <string>   // for string
 #include <utility>  // for move
 
@@ -25,15 +28,7 @@ auto run_from_config(const InstallerConfig& config, InstallSession& session) noe
         return refuse(fmt::format(FMT_COMPILE("config validation failed: {}"), fmt::join(valid.error(), "; ")));
     }
 
-    using namespace std::chrono_literals;
-    if (!wait_for_connection(15s)) {
-        return refuse("an active network connection is required");
-    }
-
     spdlog::info("isa_levels:={}", gucc::cpu::get_isa_levels());
-    if (auto repo = install_cachyos_repo(); !repo) {
-        spdlog::warn("install_cachyos_repo: {}", repo.error());
-    }
 
     auto inputs = installer_config_to_inputs(config);
     if (!inputs) {

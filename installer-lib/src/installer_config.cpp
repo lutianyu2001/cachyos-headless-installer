@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: added `assume_headless` and passes `post_install_hook` on.
+// Modified by Tianyu (Sky) Lu in 2026: added `assume_headless`; passes `post_install_hook`,
+// `net_profiles_url` and `pacman_conf` on.
 
 #include "cachyos/installer_config.hpp"
 
@@ -603,6 +604,11 @@ auto installer_config_to_inputs(const InstallerConfig& cfg) noexcept
     if (cfg.net_profiles_path) {
         inputs.ctx.net_profiles_user_path = *cfg.net_profiles_path;
     }
+    if (cfg.net_profiles_url) {
+        inputs.ctx.net_profiles_url = *cfg.net_profiles_url;
+        inputs.ctx.net_profiles_fallback_url.clear();
+    }
+    inputs.ctx.pacman_conf = cfg.pacman_conf.value_or("");
 
     // fetch and set server profile
     if (auto res = cachyos::installer::init_server_profile(inputs.ctx); !res) {

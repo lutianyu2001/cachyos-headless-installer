@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: added `pacman_conf`.
+
 #pragma once
 
 #include "gucc/export.hpp"
@@ -38,6 +43,9 @@ struct InstallConfig {
 
     // the generated target config starts from
     std::string_view pacman_conf_base{"/etc/pacman.conf"};
+
+    // the target config itself where it is made already, instead of one generated for this processor
+    std::string_view pacman_conf{};
 
     // pacman mirrorlists to copy from the host
     std::string_view mirrorlist_dir{"/etc/pacman.d"};

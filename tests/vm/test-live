@@ -4,8 +4,9 @@
 
 """Starts a live system (the ISO of Linux Mint or CachyOS) in a virtual machine with the test disk, and installs
 CachyOS from it the way a person would: mounts the partition the program is on, runs cachyos-headless-installer,
-types the password (test), the passphrase of an encrypted disk (testtest) and answers yes. BOOT_ENTRY=first in the
-environment asks for that setting in place of last.
+types the password (test), the passphrase of an encrypted disk (testtest) and answers what it asks. BOOT_ENTRY=first
+in the environment asks for that setting in place of last. OFFLINE=<DOWNLOADS> puts a copy of that download directory
+beside the program and gives the machine no network.
 
   sudo ./make-test-disk <DIR> <INSTALLER>
   sudo ./test-live <DIR> <ISO> <OVMF_CODE> <OVMF_VARS>
@@ -31,6 +32,14 @@ def run(*command, **options):
 
 work = tempfile.mkdtemp()
 image = f"{directory}/disk.img"
+offline = os.environ.get("OFFLINE")
+if offline:
+    os.mkdir(f"{work}/home")
+    run("mount", "-o", "subvol=@home", "UUID=22222222-2222-4222-8222-222222222204", f"{work}/home")
+    try:
+        shutil.copytree(offline, f"{work}/home/tester/install/cachyos_downloads")
+    finally:
+        run("umount", f"{work}/home")
 for loop in run("losetup", "-nO", "NAME", "-j", image).split():
     run("losetup", "-d", loop)
 os.mkdir(f"{work}/iso")
@@ -52,7 +61,7 @@ machine = subprocess.Popen([
     "-drive", f"if=none,id=disk,format=raw,file={image}", "-device", "nvme,serial=test,drive=disk",
     "-cdrom", iso, "-kernel", f"{work}/kernel", "-initrd", f"{work}/ramdisk",
     "-append", f"{parameters} console=tty0 console=ttyS0,115200", "-device", "virtio-vga", "-display", "none",
-    "-nic", "user", "-serial", f"unix:{work}/serial,server,nowait"])
+    "-nic", "none" if offline else "user", "-serial", f"unix:{work}/serial,server,nowait"])
 log = open(f"{directory}/live.log", "wb", buffering=0)
 seen = b""
 
@@ -108,8 +117,9 @@ try:
     time.sleep(2)
     say("stty -echo; PS1=; echo READ''Y")
     expect(rb"READY", 30)
-    say("until getent hosts github.com > /dev/null; do sleep 1; done; echo ONLIN''E")
-    expect(rb"ONLINE", 120)
+    if not offline:
+        say("until getent hosts github.com > /dev/null; do sleep 1; done; echo ONLIN''E")
+        expect(rb"ONLINE", 120)
     tool = "/mnt/tester/install"
     say("mount -o subvol=@home UUID=22222222-2222-4222-8222-222222222204 /mnt")
     if os.environ.get("BOOT_ENTRY"):
@@ -117,13 +127,13 @@ try:
     say(f"efibootmgr; {tool}/cachyos-headless-installer {tool}/test.toml; echo STATU''S=$?")
     secret = "test"
     while True:
-        seen_now = expect(rb"Password for [^:]*: |Passphrase [^:]*: |Again: |Type .yes. to go on: |STATUS=(\d+)", 3000)
+        seen_now = expect(rb"Password for [^:]*: |Passphrase [^:]*: |Again: |Type .yes. to go on: |only download for now: |STATUS=(\d+)", 3000)
         if seen_now[1]:
             status = int(seen_now[1])
             break
         if b"Pass" in seen_now[0]:
             secret = "testtest" if b"Passphrase" in seen_now[0] else "test"
-        say("yes" if b"yes" in seen_now[0] else secret)
+        say("install" if b"download" in seen_now[0] else "yes" if b"yes" in seen_now[0] else secret)
     left = "ls -d /run/cachyos-headless-installer.*; findmnt -rn | grep cachyos-headless-installer"
     say(f"efibootmgr; free -m; {left}; sync; echo EN''D")
     expect(rb"END", 60)

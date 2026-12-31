@@ -5,6 +5,8 @@
 
 list(APPEND test_SOURCES
         ${CMAKE_SOURCE_DIR}/src/install_observers.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/download_directory.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/downloads.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/files.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/firewall.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/messages.cpp
@@ -12,10 +14,11 @@ list(APPEND test_SOURCES
         ${CMAKE_SOURCE_DIR}/src/headless/run.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/settings.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/signals.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/stock.cpp
 )
 
 add_library(test_libreq STATIC ${test_SOURCES})
-target_link_libraries(test_libreq PUBLIC tui_includes cachyos-installer-lib_static PRIVATE project_warnings project_options spdlog::spdlog fmt::fmt ctre::ctre tomlplusplus::tomlplusplus yaml-cpp::yaml-cpp)
+target_link_libraries(test_libreq PUBLIC tui_includes cachyos-installer-lib_static PRIVATE project_warnings project_options spdlog::spdlog fmt::fmt ctre::ctre tomlplusplus::tomlplusplus yaml-cpp::yaml-cpp aria2l::aria2l)
 if(NOT ENABLE_DEVENV)
   target_link_libraries(test_libreq PRIVATE cpr::cpr)
 endif()

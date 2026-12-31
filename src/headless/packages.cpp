@@ -12,7 +12,6 @@
 #include <iterator>   // for back_inserter
 #include <utility>    // for pair
 
-#include <cpr/cpr.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <yaml-cpp/yaml.h>
@@ -25,10 +24,6 @@ namespace fs = std::filesystem;
 namespace headless {
 
 namespace {
-
-constexpr auto kProfilesUrl = "https://raw.githubusercontent.com/CachyOS/New-Cli-Installer/master/net-profiles.toml"sv;
-// the graphical installer's groups of packages, as its page "Additional packages" shows them
-constexpr auto kGroupsUrl = "https://raw.githubusercontent.com/CachyOS/cachyos-calamares/cachyos/src/modules/netinstall/netinstall.yaml"sv;
 
 constexpr std::array<std::pair<std::string_view, std::string_view>, 16> kDesktopGroups{{
     {"kde"sv, "KDE-Desktop"sv},
@@ -121,18 +116,57 @@ auto starts_list(std::string_view line) noexcept -> bool {
     return rest.starts_with('=') && trimmed(rest.substr(1)).starts_with('[');
 }
 
-auto download(std::string_view url) noexcept -> std::expected<std::string, std::string> {
-    const auto answer = cpr::Get(cpr::Url{std::string{url}}, cpr::Timeout{std::chrono::seconds{60}});
-    if (answer.status_code != 200) {
-        return std::unexpected(fmt::format("could not download {}: {}", url,
-            answer.status_code == 0 ? answer.error.message : fmt::format("HTTP status {}", answer.status_code)));
+// A system that has no package, as the new one has none: pacman's records of it, for `--dbpath`. Asked for the system
+// it runs in, pacman refuses what does not go together with a package that is installed there, as an older one on
+// CachyOS's live system may not.
+class EmptySystem final {
+ public:
+    explicit EmptySystem(const fs::path& beside) noexcept : m_path{beside.parent_path() / "empty-system"} {
+        std::error_code failed{};
+        fs::create_directories(m_path, failed);
+        fs::create_directory_symlink("/var/lib/pacman/sync", m_path / "sync", failed);
     }
-    return answer.text;
-}
+    ~EmptySystem() {
+        std::error_code failed{};
+        fs::remove_all(m_path, failed);
+    }
+    EmptySystem(const EmptySystem&)                    = delete;
+    EmptySystem(EmptySystem&&)                         = delete;
+    auto operator=(const EmptySystem&) -> EmptySystem& = delete;
+    auto operator=(EmptySystem&&) -> EmptySystem&      = delete;
+
+    [[nodiscard]] auto records() const noexcept -> std::string { return m_path.string(); }
+
+ private:
+    fs::path m_path{};
+};
 
 // whether CachyOS's repositories have the package, or something that provides it
-auto available(const std::string& package) noexcept -> bool {
-    return run({"pacman", "-Sp", package}, {.quiet = true}).ok();
+auto available(const std::string& package, const EmptySystem& system) noexcept -> bool {
+    return run({"pacman", "--dbpath", system.records(), "-Sp", package}, {.quiet = true}).ok();
+}
+
+// those of the packages that CachyOS's repositories do not have
+auto missing_packages(const std::vector<std::string>& packages, const EmptySystem& system) noexcept -> std::vector<std::string> {
+    if (packages.empty()) {
+        return {};
+    }
+    // What pacman has to say about them all, in one look at the repositories. `$LOCALE` in a name stands for the
+    // language, which is put in later.
+    const auto complaints = [&](std::string_view how) {
+        std::vector<std::string> command{"sh", "-c", "LC_ALL=C exec pacman \"$@\" 2>&1 > /dev/null", "pacman", "--dbpath", system.records(), std::string{how}};
+        std::ranges::copy_if(packages, std::back_inserter(command), [](const std::string& package) { return !package.contains('$'); });
+        return run(command).output;
+    };
+    if (auto missing = targets_not_found(complaints("-Sddp")); !missing.empty()) {
+        return missing;
+    }
+    // one that is there may need one that is not; pacman names that one, and not who of these asked for it
+    std::vector<std::string> missing{};
+    if (complaints("-Sp").contains("could not satisfy dependencies"sv)) {
+        std::ranges::copy_if(packages, std::back_inserter(missing), [&](const std::string& package) { return !package.contains('$') && !available(package, system); });
+    }
+    return missing;
 }
 
 // the packages a list of the installer names: its `"<PACKAGE>",` lines
@@ -149,21 +183,15 @@ auto names_listed(std::string_view lists) noexcept -> std::vector<std::string> {
 
 // An excluded package that another one needs would be installed all the same: the error says which of the
 // listed packages has to be left out with it, empty when there is none. pacman is asked what it would install
-// for the lists onto a system that has nothing, in a directory beside `to` that is gone again afterwards. The
-// packages the installer adds by itself (kernels, the boot loader's) are not among them.
-auto excluded_but_needed(std::string_view lists, const Settings& settings, const std::string& to) noexcept -> std::string {
+// for the lists. The packages the installer adds by itself (kernels, the boot loader's) are not among them.
+auto excluded_but_needed(std::string_view lists, const Settings& settings, const EmptySystem& system) noexcept -> std::string {
     if (settings.excluded_packages.empty()) {
         return {};
     }
     const auto listed = names_listed(listed_packages(lists, settings.desktops));
-    const auto empty  = fs::path{to}.parent_path() / "empty-system";
-    std::error_code failed{};
-    fs::create_directories(empty, failed);
-    fs::create_directory_symlink("/var/lib/pacman/sync", empty / "sync", failed);
-    std::vector<std::string> command{"pacman", "--dbpath", empty.string(), "--noconfirm", "-Sp", "--print-format", "%n"};
+    std::vector<std::string> command{"pacman", "--dbpath", system.records(), "--noconfirm", "-Sp", "--print-format", "%n"};
     command.insert(command.end(), listed.begin(), listed.end());
-    const auto asked = failed ? Outcome{} : run(command, {.quiet = true});
-    fs::remove_all(empty, failed);
+    const auto asked = run(command, {.quiet = true});
     if (!asked.ok()) {
         // pacman says what is wrong with the lists when it installs them
         return {};
@@ -291,6 +319,17 @@ auto desktop_packages(std::string_view profiles, std::string_view groups_yaml, s
     std::erase(packages, std::string{});
     sort_once(packages);
     return packages;
+}
+
+auto targets_not_found(std::string_view printed) noexcept -> std::vector<std::string> {
+    constexpr auto said = "error: target not found: "sv;
+    std::vector<std::string> names{};
+    for (const auto line : lines_of(printed)) {
+        if (line.starts_with(said)) {
+            names.emplace_back(line.substr(said.size()));
+        }
+    }
+    return names;
 }
 
 auto package_infos(std::string_view description) noexcept -> std::vector<PackageInfo> {
@@ -448,26 +487,43 @@ auto listed_needing(const std::string& package, const std::vector<std::string>& 
     return needing;
 }
 
-auto write_package_lists(const Settings& settings, const std::string& to) noexcept -> std::expected<void, std::string> {
-    auto profiles = download(kProfilesUrl);
-    if (!profiles) {
-        return std::unexpected(std::move(profiles.error()));
-    }
-    const auto groups = download(kGroupsUrl);
-    if (!groups) {
-        return std::unexpected(groups.error());
+auto write_package_lists(const Settings& settings, const std::string& index, const std::string& to) noexcept -> std::expected<void, std::string> {
+    std::expected<std::string, std::string> profiles{read_file(fmt::format("{}/{}", index, kInstallerLists))};
+    const std::expected<std::string, std::string> groups{read_file(fmt::format("{}/{}", index, kPackageGroups))};
+    if (profiles->empty() || groups->empty()) {
+        return std::unexpected("the installers' lists of packages are not there"s);
     }
     auto wanted = group_packages(*groups, settings.desktops, settings.additional_package_groups);
     if (!wanted) {
         return std::unexpected(fmt::format("`additional_package_groups`: {}", wanted.error()));
     }
-    if (!run({"pacman", "-Sy"}, {.quiet = true}).ok()) {
-        return std::unexpected("pacman could not download the lists of CachyOS's repositories"s);
-    }
+    const EmptySystem system{to};
+    // The lists may name packages the repositories no longer have, with which pacman would install none.
+    const auto leave_out = [&](std::vector<std::string>& packages) {
+        const auto missing = missing_packages(packages, system);
+        for (const auto& package : missing) {
+            std::erase(packages, package);
+            std::erase(*wanted, package);
+            if (auto without = remove_packages(*profiles, {package}); without) {
+                profiles = std::move(*without);
+            }
+            msg2(fmt::format("not in CachyOS's repositories, left out: {}", package));
+        }
+        return missing;
+    };
     std::vector<std::vector<std::string>> of_desktops{};
     for (const auto& desktop : settings.desktops) {
-        of_desktops.push_back(desktop_packages(*profiles, *groups, desktop));
+        auto packages    = desktop_packages(*profiles, *groups, desktop);
+        const auto named = packages.size();
+        if (const auto missing = leave_out(packages); missing.size() * 2 > named) {
+            return std::unexpected(fmt::format("`desktop`: CachyOS's repositories lack most of the packages of `{}`: {}", desktop, fmt::join(missing, " ")));
+        }
+        of_desktops.push_back(std::move(packages));
     }
+    auto others = names_listed(listed_packages(*profiles, {}));
+    others.insert(others.end(), wanted->begin(), wanted->end());
+    sort_once(others);
+    leave_out(others);
     Together together{};
     if (of_desktops.size() > 1) {
         std::vector<std::string> described{"env", "LC_ALL=C", "pacman", "-Si"};
@@ -536,14 +592,14 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
         if (const auto suffix = "$LOCALE"sv; package.ends_with(suffix)) {
             const auto stem = package.substr(0, package.size() - suffix.size());
             package         = stem + language;
-            if (!available(package)) {
+            if (!available(package, system)) {
                 package = stem + language.substr(0, language.find('-'));
             }
         }
         if (listed.contains(fmt::format("\"{}\"", package))) {
             continue;
         }
-        if (available(package)) {
+        if (available(package, system)) {
             added.push_back(package);
         } else {
             msg2(fmt::format("not in CachyOS's repositories, left out: {}", package));
@@ -551,7 +607,7 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     }
     // asked for before anything is formatted, so that a wrong name costs nothing
     for (const auto& package : settings.additional_packages) {
-        if (!available(package)) {
+        if (!available(package, system)) {
             return std::unexpected(fmt::format("`additional_packages`: \"{}\" is not in CachyOS's repositories", package));
         }
         added.push_back(package);
@@ -567,7 +623,7 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
     if (!final_lists) {
         return std::unexpected(fmt::format("`excluded_packages`: {}", final_lists.error()));
     }
-    if (const auto needed = excluded_but_needed(*final_lists, settings, to); !needed.empty()) {
+    if (const auto needed = excluded_but_needed(*final_lists, settings, system); !needed.empty()) {
         return std::unexpected(fmt::format("`excluded_packages`: {}", needed));
     }
     if (!write_file(to, *final_lists)) {
@@ -584,20 +640,14 @@ auto write_package_lists(const Settings& settings, const std::string& to) noexce
 
 auto firewall_names(const Settings& settings, const std::string& directory) noexcept -> std::expected<std::vector<std::string>, std::string> {
     const bool ufw = settings.firewall.program == "ufw"sv;
-    std::error_code failed{};
-    fs::create_directories(directory, failed);
     std::vector<std::string> names{};
-    for (const auto& package : firewall_packages(settings.firewall, false)) {
-        // the package itself, not what it needs
-        if (!run({"pacman", "-Sddw", "--noconfirm", "--cachedir", directory, package}, {.quiet = true}).ok()) {
-            return std::unexpected(fmt::format("could not download the package \"{}\"", package));
-        }
+    std::vector<std::string> asked{"pacman", "-Sddp", "--print-format", "%f"};
+    for (auto& package : firewall_packages(settings.firewall, false)) {
+        asked.push_back(std::move(package));
     }
-    for (const auto& entry : fs::directory_iterator{directory, failed}) {
-        const auto file = entry.path().string();
-        if (!file.contains(".pkg.tar"sv) || file.ends_with(".sig"sv)) {
-            continue;
-        }
+    const auto files = run(asked, {.quiet = true}).output;
+    for (const auto name : lines_of(files)) {
+        const auto file = fmt::format("{}/{}", directory, name);
         const auto read = ufw ? run({"bsdtar", "-xOf", file, "etc/ufw/applications.d/*"}, {.quiet = true}) : run({"bsdtar", "-tf", file}, {.quiet = true});
         for (const auto line : lines_of(read.output)) {
             // [KDE Connect], or usr/lib/firewalld/services/kdeconnect.xml
@@ -610,7 +660,6 @@ auto firewall_names(const Settings& settings, const std::string& directory) noex
             }
         }
     }
-    fs::remove_all(directory, failed);
     if (names.empty()) {
         return std::unexpected(fmt::format("could not read the services {} comes with", settings.firewall.program));
     }

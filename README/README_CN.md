@@ -41,23 +41,25 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 
 ## 功能特性
 
-- 仅格式化你指定的分区
-- 保持分区表、其他分区和其他系统的启动文件不变，并会对此进行检查
-- 单个静态程序，适用于任何 x86_64 Linux 系统，无论已安装还是 Live
-- 开始安装前会询问所有事项，使用 `--yes` 时则不询问任何事项
-- 设置文件之间可以相互扩展
+- 只格式化你指定的分区
+- 保持分区表、其他分区和其他系统的引导文件不变，并对其进行检查
+- 单个静态程序，适用于任何 x86_64 Linux 系统，已安装系统和 Live 系统均可使用
+- 所有问题都在开始前问完，使用 `--yes` 时则完全不问
+- 格式化之前先下载好所有文件，安装过程不需要网络
+- 可以用在别处下载好的文件，在没有网络的计算机上安装
+- 设置文件可相互扩展
 - 支持 GRUB、systemd-boot、rEFInd 或 Limine
-- 支持 btrfs、XFS、ext4、F2FS 或 ZFS，加密与否均可
-- 支持 CachyOS 除 Budgie、Sway 和 UKUI 以外的桌面环境，也可以不安装；其中几种可以一起安装
-- 支持 ufw 或 firewalld，并按你给出的规则配置，也可不安装防火墙
+- 支持 btrfs、XFS、ext4、F2FS 或 ZFS，可加密也可不加密
+- 支持安装 CachyOS 的桌面环境（Budgie、Sway 和 UKUI 除外），也可不安装任何桌面环境；可同时安装其中几个
+- 支持 ufw 或 firewalld，可按你给出的规则配置，也可不安装防火墙
 
 ## 前提条件
 
 - 一台以 UEFI 模式启动的 x86_64 计算机，其磁盘上有一个 EFI 系统分区和一个用于安装的分区
-- 其上运行着一个 Linux 系统，且可以使用 `lsblk`、`findmnt`、`blkid`、`sfdisk`、`efibootmgr`、`mount` 和 `tar`
-- 网络连接
+- 计算机上正在运行一个 Linux 系统，其中有 `lsblk`、`findmnt`、`blkid`、`sfdisk`、`efibootmgr`、`mount` 和 `tar`
+- 互联网连接，或[事先下载好的文件](#离线安装)
 
-除 CachyOS 自带的 Live 系统外，安装过程会下载 CachyOS 的根文件系统（437 MB），并将其解压到 `/var/tmp`；如果运行环境是 Live 系统，则解压到内存。解压后占用 1.3 GB，安装结束后会被删除。
+桌面选 KDE 时，下载的文件约占 3.2 GB。除了在 CachyOS 自带的 Live 系统上，安装期间还要占用 `/var/tmp` 中 1.2 GB 的空间，在 Live 系统上占用的则是内存。
 
 ## 安装
 
@@ -90,17 +92,21 @@ docker build -f cachyos-headless-installer/Containerfile --output <DIR> cachyos-
 ## 用法
 
 ```text
-cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
+cachyos-headless-installer [--check | --download-only | --yes] [--download-dir <DIR>] <SETTINGS>
 ```
 
 - `<SETTINGS>` **[必填]**
-    - 安装设置保存在一个 TOML 文件中。参见[设置](#设置)
+    - 本次安装的设置，是一个 TOML 文件，参见[设置](#设置)
 - `--check`
     - 检查设置和分区，显示安装计划，不做任何改动
 - `--yes`
-    - 不进行询问，直接安装
-- `--cache-dir <DIR>`
-    - 将下载的内容保存在 `<DIR>` 中，供再次运行使用
+    - 不询问，直接下载并安装
+- `--download-only`
+    - 只下载安装所需的内容，不执行安装
+- `--any-computer`
+    - 与 `--download-only` 一起使用，把其他硬件的计算机所需的文件也下载下来
+- `--download-dir <DIR>`（默认：程序所在目录下的 `cachyos_downloads`）
+    - 下载的文件存放在哪里，安装时也从这里读取
 - `--licenses`
     - 输出本程序及其内置的各个库的许可证
 
@@ -118,9 +124,29 @@ cachyos-headless-installer [--check | --yes] [--cache-dir <DIR>] <SETTINGS>
    sudo ./cachyos-headless-installer <SETTINGS>
    ```
 
-安装程序会询问 `<SETTINGS>` 中未填写的设置和密码，显示安装计划，并询问是否继续。随后，它会指明即将格式化的分区，并再次询问。
+程序会显示安装计划，询问是安装还是只下载，然后询问密码。格式化之前，它会指明要格式化的分区，并再次确认。
 
-安装程序的输出保存在 `/var/log/cachyos-headless-installer.log` 中。如果安装失败或被中断，按同样的方式重新运行即可。
+下载时按 Ctrl+C 会暂停，之后可以继续下载，可以退出并保留文件供下次使用，也可以退出并删除文件。开始格式化分区以后，安装一旦中断，就必须重新运行。
+
+输出保存在 `/var/log/cachyos-headless-installer.log` 中。
+
+### 离线安装
+
+1. 在一台联网的计算机上，用另一台计算机的设置下载：
+
+   ```sh
+   sudo ./cachyos-headless-installer --download-only --any-computer <SETTINGS>
+   ```
+
+2. 将程序、`<SETTINGS>` 和 `cachyos_downloads` 复制到另一台计算机的同一个目录中，或复制到 U 盘上。
+
+3. 在另一台计算机上安装：
+
+   ```sh
+   sudo ./cachyos-headless-installer <SETTINGS>
+   ```
+
+改动了决定安装哪些软件包的设置（`desktop`、`kernels`、`additional_packages` 等）以后，需要重新下载。
 
 ## 设置
 
@@ -176,8 +202,9 @@ sudo tests/vm/boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS>
 
 ## 致谢
 
-- [New-Cli-Installer](https://github.com/CachyOS/New-Cli-Installer)，CachyOS 的命令行安装程序，本程序基于它构建
+- [New-Cli-Installer](https://github.com/CachyOS/New-Cli-Installer)：CachyOS 的命令行安装程序，本程序以它为基础构建
 - [fmt](https://github.com/fmtlib/fmt)、[spdlog](https://github.com/gabime/spdlog)、[toml++](https://github.com/marzer/tomlplusplus)、[yaml-cpp](https://github.com/jbeder/yaml-cpp)、[RapidJSON](https://github.com/Tencent/rapidjson)、[CTRE](https://github.com/hanickadot/compile-time-regular-expressions) 和 [cpr](https://github.com/libcpr/cpr)
+- [aria2l](https://github.com/lutianyu2001/aria2l)：用于下载软件包
 
 ## 免责声明
 

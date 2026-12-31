@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook`;
+// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook` and
+// `pacman_conf`;
 // the running system's keyboard is left alone.
 
 #ifndef CACHYOS_INSTALLER_TYPES_HPP
@@ -196,6 +197,9 @@ struct InstallContext {
     std::string net_profiles_url{kDefaultNetProfilesUrl};
     std::string net_profiles_fallback_url{kDefaultNetProfilesFallbackUrl};
     std::string net_profiles_user_path;
+
+    /// pacman's configuration for the target; empty: generated for this processor.
+    std::string pacman_conf;
 
     /// Carry the live ISO's NetworkManager system-connections into the target.
     bool carry_live_network{true};

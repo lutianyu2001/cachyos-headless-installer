@@ -107,51 +107,28 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
     if (auto checked = check_settings(settings); !checked) {
         return std::unexpected(std::move(checked.error()));
     }
+    prepared.download_only = options.download_only;
+    prepared.any_computer  = options.any_computer || (options.download_only && !on_this_computer(settings));
+    if (prepared.any_computer) {
+        msg("What will be downloaded");
+        msg2("for any computer: the partitions the settings name are not looked at, and the drivers for every device are taken along");
+        msg2(fmt::format("the system: {}", system_named(settings)));
+        return prepared;
+    }
     auto found = inspect(settings);
     if (!found) {
-        return std::unexpected(std::move(found.error()));
+        return std::unexpected(fmt::format("{}{}", found.error(),
+            on_this_computer(settings) ? "" : " (`--download-only` downloads for another computer)"));
     }
     prepared.target = std::move(*found);
 
-    if (!options.check_only) {
-        const auto no_terminal = [&](std::string_view name) {
-            return std::unexpected(fmt::format("`{}` has no value in \"{}\", and there is no terminal to ask on", name, settings_file));
-        };
-        if (settings.password_hash.empty()) {
-            if (!can_ask()) {
-                return no_terminal("password_hash"sv);
-            }
-            // root's too, unless root has one of its own
-            const auto whose = settings.root_password_hash.empty()
-                ? fmt::format("\"{}\" and \"root\"", settings.user_name)
-                : fmt::format("\"{}\"", settings.user_name);
-            auto password = ask_secret(fmt::format("Password for {}", whose), 1);
-            if (!password) {
-                return std::unexpected("no password was typed"s);
-            }
-            prepared.password = std::move(*password);
-        }
-        if (settings.encrypt_root && settings.encryption_passphrase.empty()) {
-            if (!can_ask()) {
-                return no_terminal("encryption_passphrase"sv);
-            }
-            auto passphrase = ask_secret("Passphrase that unlocks the disk when the computer starts", shortest_passphrase(settings));
-            if (!passphrase) {
-                return std::unexpected("no passphrase was typed"s);
-            }
-            prepared.passphrase = std::move(*passphrase);
-        } else {
-            prepared.passphrase = settings.encryption_passphrase;
-        }
-    }
-
     msg("What the install will do");
     show_plan(settings, prepared.target);
-    if (options.check_only || options.yes) {
+    if (options.check_only || options.download_only) {
         return prepared;
     }
 
-    if (!can_ask()) {
+    if (!options.yes && !can_ask()) {
         return std::unexpected("there is no terminal to confirm on: `--yes` installs without asking"s);
     }
     // declining is no error: it is said here, and the caller gets no message to print
@@ -159,8 +136,49 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
         msg("Stopped: nothing was changed");
         return std::unexpected(std::string{});
     };
-    if (!confirmed("Install as shown above?")) {
-        return declined();
+    if (!options.yes) {
+        const auto answer = ask_line("Type \"install\" to download everything and install as shown above, \"download\" to only download for now");
+        if (answer && *answer == "download"sv) {
+            prepared.download_only = true;
+            return prepared;
+        }
+        if (!answer || *answer != "install"sv) {
+            return declined();
+        }
+    }
+
+    const auto no_terminal = [&](std::string_view name) {
+        return std::unexpected(fmt::format("`{}` has no value in \"{}\", and there is no terminal to ask on", name, settings_file));
+    };
+    if (settings.password_hash.empty()) {
+        if (!can_ask()) {
+            return no_terminal("password_hash"sv);
+        }
+        // root's too, unless root has one of its own
+        const auto whose = settings.root_password_hash.empty()
+            ? fmt::format("\"{}\" and \"root\"", settings.user_name)
+            : fmt::format("\"{}\"", settings.user_name);
+        auto password = ask_secret(fmt::format("Password for {}", whose), 1);
+        if (!password) {
+            return std::unexpected("no password was typed"s);
+        }
+        prepared.password = std::move(*password);
+    }
+    if (settings.encrypt_root && settings.encryption_passphrase.empty()) {
+        if (!can_ask()) {
+            return no_terminal("encryption_passphrase"sv);
+        }
+        auto passphrase = ask_secret("Passphrase that unlocks the disk when the computer starts", shortest_passphrase(settings));
+        if (!passphrase) {
+            return std::unexpected("no passphrase was typed"s);
+        }
+        prepared.passphrase = std::move(*passphrase);
+    } else {
+        prepared.passphrase = settings.encryption_passphrase;
+    }
+
+    if (options.yes) {
+        return prepared;
     }
     const auto& target = prepared.target;
     if (!confirmed(fmt::format("\"{}\" ({}, now: {}) will be formatted: everything on it is lost.", target.root_dev,

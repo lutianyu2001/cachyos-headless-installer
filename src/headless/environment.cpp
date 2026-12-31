@@ -6,15 +6,17 @@
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
 #include "headless/signals.hpp"
+#include "headless/stock.hpp"
 
 #include <sys/mount.h>    // for mount, umount2, MS_*
 #include <sys/prctl.h>    // for prctl, PR_SET_PDEATHSIG
 #include <sys/syscall.h>  // for SYS_pivot_root
 #include <sys/wait.h>     // for waitpid
 #include <fcntl.h>        // for open, O_RDONLY
-#include <sched.h>        // for unshare, CLONE_NEWNS, CLONE_NEWPID
+#include <sched.h>        // for unshare, CLONE_NEWNET, CLONE_NEWNS, CLONE_NEWPID
 #include <unistd.h>       // for fork, pipe2, read, write, dup2, chdir, chroot, syscall
 
+#include <algorithm>   // for any_of
 #include <array>       // for array
 #include <cerrno>      // for errno, EINTR
 #include <csignal>     // for SIGKILL
@@ -22,6 +24,7 @@
 #include <cstdlib>     // for setenv
 #include <cstring>     // for strerror
 #include <filesystem>  // for create_directories, exists, is_directory
+#include <set>         // for set
 
 #include <cpr/cpr.h>
 #include <fmt/format.h>
@@ -169,27 +172,17 @@ void apply_removals(const std::string& root) noexcept {
     }
 }
 
-// downloads a layer and unpacks it while it comes, or keeps it in `cache` first
-auto fetch_layer(const Layer& layer, const std::string& token, const std::string& root, const std::string& cache) noexcept
-    -> std::expected<void, std::string> {
-    const auto checksum = layer.digest.substr("sha256:"sv.size());
-    const auto kept     = cache.empty() ? std::string{} : fmt::format("{}/{}.layer", cache, checksum);
-    std::error_code failed{};
-    if (!kept.empty() && fs::is_regular_file(kept, failed)) {
-        if (run({"sha256sum", kept}).output.starts_with(checksum)) {
-            msg2(fmt::format("from {}", kept));
-            if (!run(unpacking(layer, root, kept)).ok()) {
-                return std::unexpected("could not unpack CachyOS's root file system"s);
-            }
-            return {};
-        }
-        fs::remove(kept, failed);
-    }
+auto checksum_of(const Layer& layer) noexcept -> std::string {
+    return layer.digest.substr("sha256:"sv.size());
+}
 
-    const auto part = kept + ".part";
+// downloads a layer to the file `kept`
+auto fetch_layer(const Layer& layer, const std::string& token, const std::string& kept) noexcept -> std::expected<void, std::string> {
+    const auto checksum = checksum_of(layer);
+    const auto part     = kept + ".part";
+    std::error_code failed{};
     Feed sum{{"sha256sum"}, true};
-    // to a file where it is kept, else straight into tar
-    Feed sink{kept.empty() ? unpacking(layer, root, "-") : std::vector<std::string>{"dd", "of=" + part, "bs=1M", "status=none"}};
+    Feed sink{{"dd", "of=" + part, "bs=1M", "status=none"}};
     bool taken{true};
     int tenth{0};
 
@@ -209,34 +202,47 @@ auto fetch_layer(const Layer& layer, const std::string& token, const std::string
             tenth = static_cast<int>(now * 10 / total);
             msg2(fmt::format("{} of {} MiB", now >> 20U, total >> 20U));
         }
-        return true;
+        return interrupted() == 0;
     }});
     const auto answer = session.Get();
     const auto summed = sum.finish();
     const auto sunk   = sink.finish();
-    if (answer.status_code != 200 || !taken) {
-        fs::remove(part, failed);
-        return std::unexpected(fmt::format("could not download CachyOS's root file system: {}",
-            answer.status_code == 0 ? answer.error.message : fmt::format("HTTP status {}", answer.status_code)));
+    std::string wrong{};
+    if (interrupted() != 0) {
+        wrong = "the download was stopped"s;
+    } else if (!taken || !sunk.ok()) {
+        wrong = fmt::format("could not write \"{}\"", part);
+    } else if (answer.status_code != 200) {
+        wrong = fmt::format("could not download CachyOS's root file system: {}",
+            answer.status_code == 0 ? answer.error.message : fmt::format("HTTP status {}", answer.status_code));
+    } else if (!summed.output.starts_with(checksum)) {
+        wrong = "what was downloaded as CachyOS's root file system does not have the checksum the registry names"s;
+    } else if (fs::rename(part, kept, failed); failed) {
+        wrong = fmt::format("could not write \"{}\"", kept);
     }
-    if (!summed.output.starts_with(checksum)) {
+    if (!wrong.empty()) {
         fs::remove(part, failed);
-        return std::unexpected("what was downloaded as CachyOS's root file system does not have the checksum the registry names"s);
-    }
-    if (!sunk.ok()) {
-        fs::remove(part, failed);
-        return std::unexpected(kept.empty() ? "could not unpack CachyOS's root file system"s : fmt::format("could not write \"{}\"", part));
-    }
-    if (!kept.empty()) {
-        fs::rename(part, kept, failed);
-        if (failed || !run(unpacking(layer, root, kept)).ok()) {
-            return std::unexpected("could not unpack CachyOS's root file system"s);
-        }
+        return std::unexpected(std::move(wrong));
     }
     return {};
 }
 
-auto fetch_root(const std::string& root, const std::string& cache) noexcept -> std::expected<void, std::string> {
+// the lists of the layers: a layer's checksum, kind and size a line, the lowest first
+constexpr auto kLayers       = "layers.tsv"sv;
+constexpr auto kNewestLayers = "layers.new.tsv"sv;
+
+auto layers_in(const std::string& list) noexcept -> std::vector<Layer> {
+    std::vector<Layer> layers{};
+    for (const auto line : lines_of(list)) {
+        if (auto words = words_of(line); words.size() == 3 && words[0].starts_with("sha256:"sv)) {
+            layers.push_back({.digest = std::move(words[0]), .kind = std::move(words[1])});
+        }
+    }
+    return layers;
+}
+
+// the layers of CachyOS's newest image, all in `directory`
+auto download_layers(const std::string& directory) noexcept -> std::expected<std::vector<Layer>, std::string> {
     auto token_text = asked(std::string{kTokenUrl}, {}, {});
     if (!token_text) {
         return std::unexpected(std::move(token_text.error()));
@@ -251,9 +257,32 @@ auto fetch_root(const std::string& root, const std::string& cache) noexcept -> s
     if (!layers) {
         return std::unexpected(std::move(layers.error()));
     }
+    std::error_code failed{};
+    std::string list{};
     for (const auto& layer : *layers) {
-        if (auto fetched = fetch_layer(layer, bearer, root, cache); !fetched) {
-            return fetched;
+        if (const auto kept = fmt::format("{}/{}.layer", directory, checksum_of(layer)); !fs::is_regular_file(kept, failed)) {
+            if (auto fetched = fetch_layer(layer, bearer, kept); !fetched) {
+                return std::unexpected(std::move(fetched.error()));
+            }
+        }
+        list += fmt::format("{}\t{}\t{}\n", layer.digest, layer.kind.empty() ? "-" : layer.kind, layer.size);
+    }
+    if (!write_file(fmt::format("{}/{}", directory, kNewestLayers), list)) {
+        return std::unexpected(fmt::format("could not write to \"{}\"", directory));
+    }
+    return layers;
+}
+
+auto unpack_layers(const std::vector<Layer>& layers, const std::string& directory, const std::string& root) noexcept -> std::expected<void, std::string> {
+    for (const auto& layer : layers) {
+        const auto kept = fmt::format("{}/{}.layer", directory, checksum_of(layer));
+        if (!run({"sha256sum", kept}, {.quiet = true}).output.starts_with(checksum_of(layer))) {
+            std::error_code failed{};
+            fs::remove(kept, failed);
+            return std::unexpected("a part of CachyOS's root file system in the download directory is missing or damaged: run this again with a connection to the internet"s);
+        }
+        if (!run(unpacking(layer, root, kept)).ok()) {
+            return std::unexpected("could not unpack CachyOS's root file system"s);
         }
         apply_removals(root);
     }
@@ -277,20 +306,17 @@ void attach(const std::string& from, const std::string& to, unsigned long flags 
 }
 
 // The mounts of the environment, made by its first process, where no other process of the computer sees them.
-void enter(const std::string& root, const std::string& shared, const std::string& cache) noexcept {
+void enter(const std::string& root, const std::string& shared, const std::string& downloads) noexcept {
     // nothing mounted or unmounted from here on reaches the system this was started on
     if (::mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr) != 0) {
         give_up("could not separate the environment's mounts from the system's");
     }
-    const auto packages = fmt::format("{}/packages", cache);
     if (root.empty()) {
         // the processes of this environment alone
         if (::mount("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, nullptr) != 0) {
             give_up("could not mount \"/proc\"");
         }
-        if (!cache.empty()) {
-            attach(packages, "/var/cache/pacman/pkg");
-        }
+        attach(downloads, fmt::format("{}{}", shared, kDownloads));
     } else {
         attach(root, root, MS_REC);
         std::error_code failed{};
@@ -308,9 +334,7 @@ void enter(const std::string& root, const std::string& shared, const std::string
             }
         }
         attach(shared, root + shared);
-        if (!cache.empty()) {
-            attach(packages, root + "/var/cache/pacman/pkg");
-        }
+        attach(downloads, fmt::format("{}{}{}", root, shared, kDownloads));
         if (::chdir(root.c_str()) != 0) {
             give_up("could not enter CachyOS's root file system");
         }
@@ -366,27 +390,56 @@ auto live_system() noexcept -> bool {
     return kind == "overlay"sv || kind == "tmpfs"sv || kind == "rootfs"sv || kind == "squashfs"sv;
 }
 
-auto Environment::make(int log, const std::string& cache) noexcept -> std::expected<std::unique_ptr<Environment>, std::string> {
+auto online() noexcept -> bool {
+    // CachyOS's own site may be down while the servers of its packages are not
+    return std::ranges::any_of(std::array{"https://cachyos.org"sv, "https://geo.mirror.pkgbuild.com"sv, "https://github.com"sv}, [](std::string_view address) {
+        cpr::Session session{};
+        session.SetUrl(cpr::Url{std::string{address}});
+        session.SetSslOptions(certificates());
+        session.SetConnectTimeout(cpr::ConnectTimeout{std::chrono::seconds{5}});
+        session.SetTimeout(cpr::Timeout{std::chrono::seconds{15}});
+        return interrupted() == 0 && session.Head().status_code != 0;
+    });
+}
+
+void keep_newest_image(const std::string& downloads) noexcept {
+    const auto directory = downloads + "/image";
+    std::error_code failed{};
+    fs::rename(fmt::format("{}/{}", directory, kNewestLayers), fmt::format("{}/{}", directory, kLayers), failed);
+    std::set<std::string> named{};
+    for (const auto& layer : layers_in(read_file(fmt::format("{}/{}", directory, kLayers)))) {
+        named.insert(checksum_of(layer) + ".layer");
+    }
+    std::vector<fs::path> outdated{};
+    for (const auto& entry : fs::directory_iterator{directory, failed}) {
+        if (const auto name = entry.path().filename().string(); name.contains(".layer"sv) && !named.contains(name)) {
+            outdated.push_back(entry.path());
+        }
+    }
+    for (const auto& file : outdated) {
+        fs::remove(file, failed);
+    }
+}
+
+auto Environment::make(int log, const std::string& downloads, bool online, bool any_computer) noexcept -> std::expected<std::unique_ptr<Environment>, std::string> {
     std::unique_ptr<Environment> environment{new (std::nothrow) Environment{}};
     if (!environment || !environment->m_shared.made()) {
         return std::unexpected("could not make a directory under \"/run\""s);
     }
     environment->m_log = log;
     std::error_code failed{};
-    if (!cache.empty()) {
-        environment->m_cache = fs::absolute(cache, failed).string();
-        fs::create_directories(environment->m_cache + "/packages", failed);
-        if (failed) {
-            return std::unexpected(fmt::format("could not make the directory \"{}\"", environment->m_cache));
-        }
-    }
+    environment->m_downloads = downloads;
 
     bool cachyos{false};
     for (const auto line : lines_of(read_file("/etc/os-release"))) {
         cachyos = cachyos || line == "ID=cachyos"sv || line == "ID=\"cachyos\""sv;
     }
-    const bool live = live_system();
-    if (live && cachyos) {
+    const bool live  = live_system();
+    const auto image = downloads + "/image";
+    auto layers      = layers_in(read_file(fmt::format("{}/{}", image, kLayers)));
+    // What was downloaded for another computer fits CachyOS's root file system and not whichever live system of
+    // CachyOS this is.
+    if (live && cachyos && !any_computer && (online || layers.empty())) {
         return environment;
     }
 
@@ -405,9 +458,24 @@ auto Environment::make(int log, const std::string& cache) noexcept -> std::expec
     if (live && ::mount("tmpfs", root.c_str(), "tmpfs", 0, "size=75%,mode=755") != 0) {
         return std::unexpected(fmt::format("could not mount a file system in memory at \"{}\": {}", root, std::strerror(errno)));
     }
-    msg2("downloading CachyOS's root file system (the image docker.io/cachyos/cachyos-v3)");
-    if (auto fetched = fetch_root(root, environment->m_cache); !fetched) {
-        return std::unexpected(std::move(fetched.error()));
+    fs::create_directories(image, failed);
+    if (failed) {
+        return std::unexpected(fmt::format("could not make the directory \"{}\"", image));
+    }
+    if (online) {
+        msg2("downloading CachyOS's root file system (the image docker.io/cachyos/cachyos-v3)");
+        auto newest = download_layers(image);
+        if (!newest) {
+            return std::unexpected(std::move(newest.error()));
+        }
+        layers = std::move(*newest);
+    }
+    if (layers.empty()) {
+        return std::unexpected("CachyOS's root file system is not in the download directory, and there is no connection to the internet"s);
+    }
+    msg2("unpacking CachyOS's root file system");
+    if (auto unpacked = unpack_layers(layers, image, root); !unpacked) {
+        return std::unexpected(std::move(unpacked.error()));
     }
     // it is / in the environment, where programs also run as other users than root
     fs::permissions(root, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec | fs::perms::others_read | fs::perms::others_exec, failed);
@@ -419,7 +487,7 @@ auto Environment::make(int log, const std::string& cache) noexcept -> std::expec
     return environment;
 }
 
-auto Environment::run(const std::function<int()>& work, const std::function<void(std::string_view)>& on_line) noexcept -> int {
+auto Environment::run(const std::function<int()>& work, bool network) noexcept -> int {
     int output[2]{-1, -1};  // NOLINT(cppcoreguidelines-avoid-c-arrays)
     if (::pipe2(output, O_CLOEXEC) != 0) {
         return 1;
@@ -438,7 +506,7 @@ auto Environment::run(const std::function<int()>& work, const std::function<void
         ::dup2(output[1], STDERR_FILENO);
         // Mounts and processes of its own. The processes are those of the next process started and of what it
         // starts: when it ends, the kernel ends them all, and the mounts go with the last of them.
-        if (::unshare(CLONE_NEWNS | CLONE_NEWPID) != 0) {
+        if (::unshare(CLONE_NEWNS | CLONE_NEWPID | (network ? 0 : CLONE_NEWNET)) != 0) {
             give_up("could not make an environment of its own for the install (is this run as root?)");
         }
         const auto first = ::fork();
@@ -447,7 +515,7 @@ auto Environment::run(const std::function<int()>& work, const std::function<void
         }
         if (first == 0) {
             ::prctl(PR_SET_PDEATHSIG, SIGKILL);
-            enter(m_root ? m_root->path() : std::string{}, m_shared.path(), m_cache);
+            enter(m_root ? m_root->path() : std::string{}, m_shared.path(), m_downloads);
             const int status = work();
             std::fflush(nullptr);
             ::_exit(status);
@@ -459,7 +527,6 @@ auto Environment::run(const std::function<int()>& work, const std::function<void
     ::close(output[1]);
     kill_on_signal(outer);
 
-    std::string line{};
     std::array<char, 8192> buffer{};
     while (true) {
         const auto count = ::read(output[0], buffer.data(), buffer.size());
@@ -472,17 +539,6 @@ auto Environment::run(const std::function<int()>& work, const std::function<void
         const std::string_view data{buffer.data(), static_cast<std::size_t>(count)};
         write_all(STDOUT_FILENO, data);
         write_all(m_log, data);
-        if (!on_line) {
-            continue;
-        }
-        for (const char ch : data) {
-            if (ch == '\n' || ch == '\r') {
-                on_line(line);
-                line.clear();
-            } else {
-                line += ch;
-            }
-        }
     }
     ::close(output[0]);
     int waited = 0;

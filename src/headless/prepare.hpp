@@ -21,13 +21,19 @@ struct Prepared {
     // typed at the terminal: the password where the settings hold no hash, the passphrase where they hold none
     std::string password{};
     std::string passphrase{};
+    // everything is downloaded and nothing installed
+    bool download_only{false};
+    // for a computer other than this one: `target` says nothing then
+    bool any_computer{false};
 };
 
 struct PrepareOptions {
     // only check the settings and the partitions and show the plan: nothing is asked
     bool check_only{false};
-    // skip the two confirmations
+    // download and install without asking
     bool yes{false};
+    bool download_only{false};
+    bool any_computer{false};
 };
 
 /// The error says why the install does not start; nothing was changed then. It is empty when the user declined, which

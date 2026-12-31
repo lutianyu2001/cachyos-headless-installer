@@ -7,8 +7,10 @@ one static file, built by [`Containerfile`](Containerfile), so everything below 
 |-|-|-|
 | The code of this repository | the commit it is built from | here: the code of New-Cli-Installer (GPL-3.0-only) and this repository's own (GPL-3.0-or-later) |
 | fmt, toml++, spdlog, RapidJSON, cpr, CTRE, yaml-cpp | the tags and commits [`CMakeLists.txt`](CMakeLists.txt) names | fetched from their repositories as the build starts |
+| aria2l | the commit `CMakeLists.txt` names | fetched from its repository as the build starts, built by cargo |
+| The crates aria2l uses | those its `Cargo.lock` names | crates.io, checked against that file by cargo |
 | curl | the one cpr fetches | built along, with HTTP and HTTPS alone |
-| OpenSSL, musl, libstdc++ | those of the build image, `docker.io/library/alpine:edge` | Alpine's packages |
+| OpenSSL, musl, libstdc++, Rust's standard library | those of the build image, `docker.io/library/alpine:edge` | Alpine's packages |
 
 `cachyos-headless-installer --licenses` prints the licence text and the copyright notices of every row above, with
 the exact version and the address of its source. [`cmake/Licenses.cmake`](cmake/Licenses.cmake) puts that list

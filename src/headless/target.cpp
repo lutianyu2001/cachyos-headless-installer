@@ -331,6 +331,24 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
     return target;
 }
 
+auto on_this_computer(const Settings& settings) noexcept -> bool {
+    return partition("root"sv, settings.root).has_value() && partition("esp"sv, settings.esp).has_value();
+}
+
+auto system_named(const Settings& settings) noexcept -> std::string {
+    std::string kernels{};
+    for (const auto& kernel : settings.kernels) {
+        kernels += fmt::format("{}{}", kernels.empty() ? "" : ", ", kernel);
+    }
+    auto desktops = settings.desktops.front();
+    for (std::size_t i = 1; i < settings.desktops.size(); ++i) {
+        desktops += fmt::format("{}{}", i == 1 ? " (at first; also " : ", ", settings.desktops[i]);
+    }
+    desktops += settings.desktops.size() > 1 ? ")" : "";
+    return fmt::format("desktop {}, {}, {}, {}, host {}, user {} ({})", desktops, kernels, settings.locale, settings.timezone,
+        settings.host_name, settings.user_name, settings.user_shell);
+}
+
 void show_plan(const Settings& settings, const Target& target) noexcept {
     msg2(fmt::format("format and install onto: {} ({}, now: {})", target.root_dev, target.size, target.holds));
     msg2(fmt::format("as: {}{}", settings.root_file_system, settings.encrypt_root ? ", encrypted" : ""));
@@ -355,17 +373,7 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     msg2(fmt::format("boot entry of the firmware: {}", entry_plan));
     msg2(fmt::format("left as it is: everything else on \"{}\"", target.disk_dev));
 
-    std::string kernels{};
-    for (const auto& kernel : settings.kernels) {
-        kernels += fmt::format("{}{}", kernels.empty() ? "" : ", ", kernel);
-    }
-    auto desktops = settings.desktops.front();
-    for (std::size_t i = 1; i < settings.desktops.size(); ++i) {
-        desktops += fmt::format("{}{}", i == 1 ? " (at first; also " : ", ", settings.desktops[i]);
-    }
-    desktops += settings.desktops.size() > 1 ? ")" : "";
-    msg2(fmt::format("the system: desktop {}, {}, {}, {}, host {}, user {} ({})", desktops, kernels,
-        settings.locale, settings.timezone, settings.host_name, settings.user_name, settings.user_shell));
+    msg2(fmt::format("the system: {}", system_named(settings)));
     const auto& firewall = settings.firewall;
     if (firewall.program == "none"sv) {
         msg2("firewall: none");

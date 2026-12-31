@@ -20,15 +20,15 @@ namespace headless {
 
 class Environment final {
  public:
-    /// Chooses the kind of environment and, where CachyOS's root file system is needed, downloads it. What the
-    /// environment prints also goes to the file open as `log`. With a `cache` directory the download and the
-    /// packages `pacman` fetches are kept there for another run.
-    [[nodiscard]] static auto make(int log, const std::string& cache) noexcept
+    /// Chooses the kind of environment and, where CachyOS's root file system is needed, unpacks it from the
+    /// `downloads` directory: downloaded there first when `online`. What the environment prints also goes to the
+    /// file open as `log`. With `any_computer` it is never this system itself.
+    [[nodiscard]] static auto make(int log, const std::string& downloads, bool online, bool any_computer) noexcept
         -> std::expected<std::unique_ptr<Environment>, std::string>;
 
     /// Runs `work` in the environment and gives its status; 128 and the signal's number when it was killed.
-    /// `on_line` gets each line it prints.
-    [[nodiscard]] auto run(const std::function<int()>& work, const std::function<void(std::string_view)>& on_line = {}) noexcept -> int;
+    /// Without `network`, nothing it starts has one. The download directory is at `kDownloads` below `shared`.
+    [[nodiscard]] auto run(const std::function<int()>& work, bool network = true) noexcept -> int;
 
     /// Whether this system itself is the environment.
     [[nodiscard]] auto direct() const noexcept -> bool { return !m_root; }
@@ -41,9 +41,16 @@ class Environment final {
     WorkDirectory m_shared{};
     // CachyOS's root file system, where this system is not the environment
     std::unique_ptr<WorkDirectory> m_root{};
-    std::string m_cache{};
+    std::string m_downloads{};
     int m_log{-1};
 };
+
+/// The image downloaded last takes the place of the one before it in the download directory: once everything else is
+/// there too.
+void keep_newest_image(const std::string& downloads) noexcept;
+
+/// Whether what an install downloads can be reached from here.
+[[nodiscard]] auto online() noexcept -> bool;
 
 /// Whether this system keeps its files in memory, as one started from an installation medium does: what is
 /// installed on it is gone after a restart.

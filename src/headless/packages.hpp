@@ -32,6 +32,9 @@ namespace headless {
 [[nodiscard]] auto desktop_packages(std::string_view profiles, std::string_view groups_yaml, std::string_view desktop) noexcept
     -> std::vector<std::string>;
 
+/// The names pacman was given that no repository has, from the errors it prints in English.
+[[nodiscard]] auto targets_not_found(std::string_view printed) noexcept -> std::vector<std::string>;
+
 /// What pacman knows about a package; versions are left out.
 struct PackageInfo {
     std::string name{};
@@ -73,15 +76,20 @@ struct Together {
     const std::function<std::vector<std::string>(const std::string&)>& dependents) noexcept -> std::vector<std::string>;
 
 /// In the environment: the names of the services the firewall comes with, which a rule of the settings cannot have,
-/// read from its package. `directory` holds the package meanwhile and is gone afterwards.
+/// read from its package in `directory`.
 [[nodiscard]] auto firewall_names(const Settings& settings, const std::string& directory) noexcept
     -> std::expected<std::vector<std::string>, std::string>;
 
 /// The names in a file of the form of /etc/services and /etc/protocols, the other names of an entry included.
 [[nodiscard]] auto names_in_database(const std::string& file) noexcept -> std::vector<std::string>;
 
-/// In the environment: downloads both lists, works out the packages for these settings and writes the
-/// installer's lists for this install to the file `to`.
-[[nodiscard]] auto write_package_lists(const Settings& settings, const std::string& to) noexcept -> std::expected<void, std::string>;
+/// The files of the index (stock.hpp) that name the packages of a system: the lists of CachyOS's command line
+/// installer, and the groups the graphical installer shows on its page "Additional packages".
+inline constexpr std::string_view kInstallerLists{"net-profiles.toml"};
+inline constexpr std::string_view kPackageGroups{"netinstall.yaml"};
+
+/// In the environment: works out the packages for these settings from both lists in the directory `index`, leaves
+/// out what the repositories do not have, and writes the installer's lists for this install to the file `to`.
+[[nodiscard]] auto write_package_lists(const Settings& settings, const std::string& index, const std::string& to) noexcept -> std::expected<void, std::string>;
 
 }  // namespace headless

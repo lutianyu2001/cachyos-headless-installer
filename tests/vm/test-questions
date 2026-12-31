@@ -3,15 +3,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Goes through what cachyos-headless-installer asks before an install, on the test disk, as a person at a terminal
-meets it, and as a script without one does. No case lets an install start: each ends at `--check`, at a refusal or
-at an error, and the last thing checked is that the disk is as it was.
+meets it, and as a script without one does. No case lets an install start: each ends at `--check`, at a refusal, at
+an error or in the download, which it needs the internet for, and the last thing checked is that the disk is as it was.
 
   sudo ./make-test-disk <DIR> <INSTALLER>
   sudo ./test-questions <DIR> <INSTALLER>
 
 Prints a line for each case, and exits 1 when one went otherwise than it should.
 """
-import os, pty, re, select, signal, subprocess, sys, time
+import fcntl, os, pty, re, select, shutil, signal, subprocess, sys, termios, time
 
 directory, installer = sys.argv[1:]
 SETTINGS = open(f"{directory}/test.toml").read()
@@ -41,8 +41,9 @@ def without_terminal(*arguments):
 def at_terminal(arguments, steps):
     """Runs the installer on a terminal of its own and types each answer once the text before it has come."""
     ours, theirs = pty.openpty()
+    # the terminal is the one its Ctrl+C comes from
     child = subprocess.Popen([installer, *arguments], stdin=theirs, stdout=theirs, stderr=theirs,
-                             start_new_session=True)
+                             start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
     os.close(theirs)
     output, seen, deadline = "", 0, time.monotonic() + WAIT
     steps = list(steps)
@@ -94,9 +95,17 @@ def case(name, result, status, has=(), lacks=()):
         print("\n".join("        | " + line for line in output.splitlines()[-25:]))
 
 
-FIRST = "Install as shown above? Type \"yes\" to go on: "
+def left(name, right):
+    print(("ok      " if right else "FAILED  ") + name)
+    if not right:
+        failed.append(name)
+
+
+FIRST = "\"download\" to only download for now: "
 SECOND = "will be formatted: everything on it is lost. Type \"yes\" to go on: "
 STOPPED = "Stopped: nothing was changed"
+UNDER_WAY = "downloading CachyOS's root file system"
+PAUSED = "Go on, leave or stop: "
 before = state()
 full = f"{directory}/test.toml"
 try:
@@ -124,20 +133,39 @@ try:
              ("only letters, digits and \"-\"", None),
              ("The computer's host name", value("host_name")),
              ("The user's login name", value("user_name")),
+             (FIRST, "install"),
              (f"Password for \"{value('user_name')}\" and \"root\": ", PASSWORD),
              ("Again: ", "another"),
              ("the two differ", None),
              ("Password for", PASSWORD),
              ("Again: ", PASSWORD),
-             (FIRST, "no"),
-         ]), 1, has=["What the install will do", STOPPED], lacks=[PASSWORD, "will be formatted"])
-    case("at a terminal: \"yes\", then \"no\" to the partition that is named",
-         at_terminal([full], [(FIRST, "yes"), (SECOND, "no")]), 1, has=[STOPPED])
-    case("at a terminal: anything but \"yes\" stops",
+             (SECOND, "no"),
+         ]), 1, has=["What the install will do", STOPPED], lacks=[PASSWORD])
+    case("at a terminal: \"install\", then \"no\" to the partition that is named",
+         at_terminal([full], [(FIRST, "install"), (SECOND, "no")]), 1, has=[STOPPED])
+    case("at a terminal: anything else stops",
          at_terminal([full], [(FIRST, "y")]), 1, has=[STOPPED], lacks=["will be formatted"])
     case("at a terminal: so does the end of the input",
          at_terminal([full], [(FIRST, b"\x04")]), 1, has=[STOPPED], lacks=["will be formatted"])
+
+    downloads = f"{directory}/questions_downloads"
+    to = ["--download-dir", downloads]
+    case("Ctrl+C in the download, Ctrl+C again: what was downloaded is deleted",
+         at_terminal([*to, full], [(FIRST, "download"), (UNDER_WAY, b"\x03"), (PAUSED, b"\x03")]), 1,
+         has=["what was downloaded is deleted"])
+    left("nothing is left of it", not os.path.exists(downloads))
+    case("Ctrl+C, go on, Ctrl+C, \"leave\": what was downloaded stays",
+         at_terminal([*to, full], [(FIRST, "download"), (UNDER_WAY, b"\x03"), (PAUSED, ""), (UNDER_WAY, b"\x03"),
+                                   (PAUSED, "leave")]), 1, has=["another run goes on from there"])
+    left("the directory is there", os.path.isdir(downloads))
+    kept = f"{downloads}/kept"
+    open(kept, "w").close()
+    case("\"stop\" deletes what this run downloaded, and nothing older",
+         at_terminal(["--download-only", *to, full], [(UNDER_WAY, b"\x03"), (PAUSED, "stop")]), 1,
+         has=["what was downloaded is deleted"])
+    left("the older file is there", os.path.exists(kept))
 finally:
+    shutil.rmtree(f"{directory}/questions_downloads", ignore_errors=True)
     if os.path.exists(f"{directory}/questions.toml"):
         os.remove(f"{directory}/questions.toml")
 

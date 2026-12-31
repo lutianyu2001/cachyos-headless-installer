@@ -36,6 +36,10 @@ auto interrupted() noexcept -> int {
     return g_signal;
 }
 
+void forget_signal() noexcept {
+    g_signal = 0;
+}
+
 void kill_on_signal(pid_t process) noexcept {
     g_process = process;
     // one that came just before

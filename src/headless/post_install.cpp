@@ -5,6 +5,7 @@
 #include "headless/files.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
+#include "headless/stock.hpp"
 
 #include <sys/stat.h>  // for chmod, chown
 #include <unistd.h>    // for chown
@@ -82,7 +83,7 @@ class Setup final {
     auto all() -> Result {
         for (const auto step : {&Setup::passwords, &Setup::ssh_host_keys, &Setup::numbers_and_dates, &Setup::directory_modes,
                  &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard_variant, &Setup::kernel_crash_logs,
-                 &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild}) {
+                 &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers}) {
             if (auto done = (this->*step)(); !done) {
                 return done;
             }
@@ -617,6 +618,11 @@ class Setup final {
             }
         }
         return rebuilt ? Result{} : wrong("could not build the initial ramdisks and the boot menu again");
+    }
+
+    // last: until here pacman takes the packages from this disk
+    auto servers() -> Result {
+        return give_servers(m_shared, m_root) ? Result{} : wrong("could not write pacman's configuration and its servers");
     }
 
     const Prepared& m_prepared;

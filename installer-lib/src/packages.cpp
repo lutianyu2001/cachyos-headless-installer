@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
 // Modified by Tianyu (Sky) Lu in 2026: with firewalld on the target, KDE Connect is let through it;
-// `install_packages()` takes the options of pacstrap.
+// `install_packages()` takes the options of pacstrap; `pacman_conf` is passed on.
 
 #include "cachyos/packages.hpp"
 #include "detail/result.hpp"
@@ -162,6 +162,7 @@ auto install_base(const InstallContext& ctx) noexcept
         .initcpio_config = make_initcpio_config(ctx, root_filesystem, false),
         .is_zfs          = !ctx.zfs_zpool_names.empty(),
         .hostcache       = ctx.hostcache,
+        .pacman_conf     = ctx.pacman_conf,
     };
 
     // Run install_base

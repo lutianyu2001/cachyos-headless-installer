@@ -235,6 +235,15 @@ TEST_CASE("the names in a database of services or protocols")
     ::unlink(file);
 }
 
+TEST_CASE("packages no repository has")
+{
+    CHECK(headless::targets_not_found("error: target not found: nosuch1\nwarning: a-1-1 is up to date -- skipping\n"
+                                      "error: target not found: nosuch2\n")
+        == std::vector{"nosuch1"s, "nosuch2"s});
+    CHECK(headless::targets_not_found("error: failed to prepare transaction (could not satisfy dependencies)\n").empty());
+    CHECK(headless::targets_not_found("").empty());
+}
+
 TEST_CASE("several desktops")
 {
     // cut down from what `pacman -Si` prints

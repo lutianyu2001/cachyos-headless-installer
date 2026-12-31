@@ -8,6 +8,7 @@
 #include "headless/packages.hpp"
 #include "headless/post_install.hpp"
 #include "headless/run.hpp"
+#include "headless/stock.hpp"
 
 #include "install_observers.hpp"
 
@@ -30,6 +31,7 @@
 #include <cctype>      // for tolower
 #include <filesystem>  // for create_directories, exists, rename
 #include <fstream>     // for ifstream
+#include <memory>      // for make_shared
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
@@ -44,7 +46,9 @@ namespace {
 
 // what the installer and this program call in the environment
 constexpr std::array kPrograms{"arch-install-scripts"sv, "btrfs-progs"sv, "e2fsprogs"sv, "xfsprogs"sv, "f2fs-tools"sv,
-    "zfs-utils"sv, "cryptsetup"sv, "dosfstools"sv, "efibootmgr"sv, "refind"sv, "xkeyboard-config"sv, "openssh"sv};
+    "zfs-utils"sv, "cryptsetup"sv, "dosfstools"sv, "efibootmgr"sv, "refind"sv, "xkeyboard-config"sv, "openssh"sv, "chwd"sv};
+// what pacman tells CachyOS's and Arch Linux's packages by
+constexpr std::array kKeyrings{"archlinux-keyring"sv, "cachyos-keyring"sv};
 
 auto fail(std::string_view text) noexcept -> int {
     error(text);
@@ -111,8 +115,9 @@ auto has_variant(std::string_view layout, std::string_view variant) noexcept -> 
 // pacstrap and arch-chroot would mount the firmware's variables into the new system, where the boot loaders'
 // install commands write boot entries. They are given the new system without them, among the mounts of this
 // install alone. refind-install, which runs outside the new system, is kept from trying to write one, which it
-// would report as a problem of the install.
-auto without_firmware_variables(const std::string& shared, bool refind) noexcept -> std::expected<void, std::string> {
+// would report as a problem of the install. arch-chroot also shows the new system the downloaded packages and the
+// repositories on this disk: it has /run, and not what is mounted below it, as `shared` can be.
+auto change_tools(const std::string& shared, bool refind) noexcept -> std::expected<void, std::string> {
     constexpr auto test = "[[ -d '$1/sys/firmware/efi/efivars' ]]"sv;
     // The changed copies go into a file system of their own: programs may not be run from where `shared` is
     // (/run is mounted `noexec`). It is gone with the mounts of this install.
@@ -132,6 +137,19 @@ auto without_firmware_variables(const std::string& shared, bool refind) noexcept
         script.replace(at, test.size(), "false");
         if (script.contains(test) || !script.contains("chroot_maybe_add_mount \"false\""sv)) {
             return std::unexpected(fmt::format("\"{}\" is not as expected: cannot keep it from the firmware's variables", tool));
+        }
+        if (tool == "arch-chroot"sv) {
+            constexpr auto set_up = "$setup \"$chrootdir\" || die "sv;
+            const auto line       = script.find(set_up);
+            const auto end        = script.find('\n', line);
+            if (line == std::string::npos || end == std::string::npos || script.find(set_up, line + 1) != std::string::npos) {
+                return std::unexpected("\"arch-chroot\" is not as expected: cannot show the new system the downloaded packages"s);
+            }
+            script.insert(end + 1, fmt::format("  mkdir -p \"$chrootdir{0}{1}\" \"$chrootdir{0}{2}\" &&\n"
+                                               "    chroot_add_mount {0}{1} \"$chrootdir{0}{1}\" --bind &&\n"
+                                               "    chroot_add_mount {0}{2} \"$chrootdir{0}{2}\" --bind &&\n"
+                                               "    chroot_add_mount {0}{3} \"$chrootdir/var/cache/pacman/pkg\" --bind || die 'failed to mount the packages'\n",
+                                       shared, kDownloads, kRepositories, kPackages));
         }
         const auto changed = fmt::format("{}/{}", copies, tool);
         if (!write_file(changed, script, 0755) || ::chmod(changed.c_str(), 0755) != 0
@@ -169,41 +187,82 @@ auto random_hex() noexcept -> std::string {
 
 }  // namespace
 
-auto make_ready(const Prepared& prepared, const std::string& shared, bool live_medium) noexcept -> int {
+auto make_ready(const Prepared& prepared, const std::string& shared, const Readying& how) noexcept -> int {
     const auto& settings = prepared.settings;
-    std::vector<std::string> pacman{"pacman", "--noconfirm", "--needed"};
     std::error_code failed{};
-    if (!live_medium) {
-        // the image has no machine id, which systemd-tmpfiles takes for a system not yet set up
-        if (!write_file("/etc/machine-id", random_hex() + "\n")) {
-            return fail("could not write \"/etc/machine-id\" in the environment of the install");
+    // the installer's library writes to it whether there is one or not; what it says here is of no use to the user
+    spdlog::set_default_logger(std::make_shared<spdlog::logger>("ready"));
+    gucc::utils::default_runner().set_dry_run(false);
+    // the image has no machine id, which systemd-tmpfiles takes for a system not yet set up
+    if (!how.direct && !write_file("/etc/machine-id", random_hex() + "\n")) {
+        return fail("could not write \"/etc/machine-id\" in the environment of the install");
+    }
+
+    Stock stock{shared, how.online, prepared.any_computer};
+    if (how.online && !(how.go_on && stock.renewed())) {
+        if (auto renewed = stock.renew_index(); !renewed) {
+            return fail(renewed.error());
         }
-        // a root file system of this program's own is brought up to date as a whole
-        pacman.emplace_back("-Syu");
-    } else {
-        pacman.emplace_back("-Sy");
-        // A live system started from an ISO has no kernel in /boot, so the hook that builds its initial
-        // ramdisks again after these packages fails, with errors that read as the install's own. It never starts
-        // from them: this run of pacman leaves that hook out. `--hookdir` takes the place of the configured
-        // directories, so they are given again.
-        const auto hooks = shared + "/hooks";
-        fs::create_directories(hooks, failed);
-        fs::create_symlink("/dev/null", hooks + "/90-mkinitcpio-install.hook", failed);
+    }
+    if (auto opened = stock.open(); !opened) {
+        return fail(opened.error());
+    }
+
+    // On a live system some of pacman's hooks fail, with errors that read as the install's own, and none of them is
+    // needed: started from an ISO, it has no kernel in /boot to build its initial ramdisks for, and its running
+    // systemd cannot be reached from here. `--hookdir` takes the place of the configured directories, so they are
+    // given again.
+    std::vector<std::string> hooks{};
+    if (how.direct) {
+        const auto without = shared + "/hooks";
+        fs::create_directories(without, failed);
+        for (const auto hook : {"90-mkinitcpio-install"sv, "30-systemd-daemon-reload-system"sv, "30-systemd-daemon-reload-user"sv,
+                 "35-systemd-enqueue-marked"sv}) {
+            fs::create_symlink("/dev/null", fmt::format("{}/{}.hook", without, hook), failed);
+        }
         for (auto& directory : words_of(run({"pacman-conf", "HookDir"}, {.quiet = true}).output)) {
             if (fs::is_directory(directory, failed)) {
-                pacman.insert(pacman.end(), {"--hookdir", std::move(directory)});
+                hooks.insert(hooks.end(), {"--hookdir", std::move(directory)});
             }
         }
-        pacman.insert(pacman.end(), {"--hookdir", hooks});
+        hooks.insert(hooks.end(), {"--hookdir", without});
     }
-    pacman.insert(pacman.end(), kPrograms.begin(), kPrograms.end());
+
+    // the keys first: the other packages may be signed with new ones
+    std::vector<std::string> keyrings{"-Sp", "--needed"};
+    keyrings.insert(keyrings.end(), kKeyrings.begin(), kKeyrings.end());
+    if (auto obtained = stock.obtain(keyrings); !obtained) {
+        return fail(obtained.error());
+    }
+    keyrings.erase(keyrings.begin());
+    keyrings.insert(keyrings.begin(), {"pacman", "--noconfirm", "-S"});
+    keyrings.insert(keyrings.end(), hooks.begin(), hooks.end());
+    if (!run({"pacman-key", "--init"}, {.quiet = true}).ok() || !run(keyrings).ok() || !run({"pacman-key", "--populate"}, {.quiet = true}).ok()) {
+        return fail("could not bring the keys of CachyOS's packages up to date");
+    }
+
+    // a root file system of this program's own is brought up to date as a whole
+    const std::string upgrade{how.direct ? "" : "u"};
+    std::vector<std::string> programs{kPrograms.begin(), kPrograms.end()};
+    if (settings.boot_loader == "limine"sv) {
+        // the picture of its menu, which the installer takes from here
+        programs.emplace_back("cachyos-wallpapers");
+    }
+    std::vector<std::string> asked{fmt::format("-S{}p", upgrade), "--needed"};
+    asked.insert(asked.end(), programs.begin(), programs.end());
+    if (auto obtained = stock.obtain(asked); !obtained) {
+        return fail(obtained.error());
+    }
+    std::vector<std::string> pacman{"pacman", "--noconfirm", "--needed", "-S" + upgrade};
+    pacman.insert(pacman.end(), hooks.begin(), hooks.end());
+    pacman.insert(pacman.end(), programs.begin(), programs.end());
     msg2("installing the programs the install calls");
     if (!run(pacman, {.show = true}).ok()) {
         return fail("pacman could not install the programs the install calls");
     }
 
     msg2("working out the packages");
-    if (auto written = write_package_lists(settings, shared + "/net-profiles.toml"); !written) {
+    if (auto written = write_package_lists(settings, stock.index(), shared + "/net-profiles.toml"); !written) {
         return fail(written.error());
     }
     if (!settings.keymap_variant.empty() && !has_variant(settings.keymap, settings.keymap_variant)) {
@@ -211,7 +270,14 @@ auto make_ready(const Prepared& prepared, const std::string& shared, bool live_m
     }
     const auto& firewall = settings.firewall;
     if (!firewall.allow.empty() || !firewall.deny.empty()) {
-        const auto taken = firewall_names(settings, shared + "/firewall");
+        std::vector<std::string> package{"-Sddp"};
+        for (auto& name : firewall_packages(firewall, false)) {
+            package.push_back(std::move(name));
+        }
+        if (auto obtained = stock.obtain(package); !obtained) {
+            return fail(obtained.error());
+        }
+        const auto taken = firewall_names(settings, fmt::format("{}{}", shared, kPackages));
         if (!taken) {
             return fail(taken.error());
         }
@@ -223,6 +289,12 @@ auto make_ready(const Prepared& prepared, const std::string& shared, bool live_m
         if (auto written = write_ssh_keys(prepared.target.ssh_keys, shared + "/ssh"); !written) {
             return fail(written.error());
         }
+    }
+    if (auto rehearsed = stock.rehearse(settings); !rehearsed) {
+        return fail(rehearsed.error());
+    }
+    if (auto finished = stock.finish(); !finished) {
+        return fail(finished.error());
     }
     return 0;
 }
@@ -237,8 +309,11 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
         ~Release() { release(settings); }
     } const at_end{settings};
 
-    if (auto kept = without_firmware_variables(shared, prepared.settings.boot_loader == "refind"sv); !kept) {
-        return fail(kept.error());
+    if (auto used = use_repositories_on_disk(shared); !used) {
+        return fail(used.error());
+    }
+    if (auto changed = change_tools(shared, prepared.settings.boot_loader == "refind"sv); !changed) {
+        return fail(changed.error());
     }
     // the installer mounts the new system there; something else may be mounted there now
     if (::chdir("/") != 0) {
@@ -284,17 +359,7 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     config.root_pass              = throwaway;
     config.user_shell             = settings.user_shell;
     config.kernel                 = kernels;
-    // The installer has a list of its own for most desktops; the others get all their packages from the
-    // graphical installer's group.
-    const auto& desktops = settings.desktops;
-    std::string names{};
-    if (desktops.size() > 1 || (desktops.front() != "none"sv && desktops.front() != "mangowm"sv)) {
-        for (const auto& desktop : desktops) {
-            names += names.empty() ? "" : " ";
-            names += desktop;
-        }
-    }
-    config.desktop           = names;
+    config.desktop           = desktop_names(settings);
     config.bootloader        = settings.boot_loader;
     config.autologin         = settings.autologin;
     config.carry_network     = false;
@@ -302,7 +367,8 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     // default is left to it
     config.os_prober         = settings.boot_loader != "limine"sv;
     config.hw_clock          = "utc";
-    config.net_profiles_path = fmt::format("file://{}/net-profiles.toml", shared);
+    config.net_profiles_url  = fmt::format("file://{}/net-profiles.toml", shared);
+    config.pacman_conf       = fmt::format("{}{}", shared, kTargetConfiguration);
     if (!prepared.passphrase.empty() && settings.encrypt_root) {
         (settings.root_file_system == "zfs"sv ? config.zfs_passphrase : config.luks_passphrase) = prepared.passphrase;
     }
