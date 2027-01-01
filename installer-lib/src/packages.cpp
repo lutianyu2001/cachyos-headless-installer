@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
 // Modified by Tianyu (Sky) Lu in 2026: with firewalld on the target, KDE Connect is let through it;
-// `install_packages()` takes the options of pacstrap; `pacman_conf` is passed on.
+// `install_packages()` takes the options of pacstrap; `pacman_conf` is passed on; user services are found and enabled.
 
 #include "cachyos/packages.hpp"
 #include "detail/result.hpp"
@@ -52,9 +52,16 @@ auto apply_service_action(const gucc::profile::ServiceEntry& service, std::strin
     return gucc::services::enable_systemd_service(service.name, mountpoint);
 }
 
+auto unit_exists(const gucc::profile::ServiceEntry& service, std::string_view mountpoint) noexcept -> bool {
+    if (service.is_user_service) {
+        return std::filesystem::exists(gucc::utils::target_path(mountpoint, fmt::format(FMT_COMPILE("/usr/lib/systemd/user/{}"), service.name)));
+    }
+    return gucc::services::systemd_unit_exists(service.name, mountpoint);
+}
+
 auto apply_services(const std::vector<gucc::profile::ServiceEntry>& services, std::string_view mountpoint) noexcept -> bool {
     for (const auto& entry : services) {
-        if (!gucc::services::systemd_unit_exists(entry.name, mountpoint)) {
+        if (!unit_exists(entry, mountpoint)) {
             // A service targeted for Disable is already effectively disabled
             // if its unit doesn't exist, then not an error condition
             if (entry.action == gucc::profile::ServiceAction::Disable) {
