@@ -146,7 +146,7 @@ fi
 pacman -Qq | grep fish
 journalctl -b -p err --no-pager -o cat | sort | uniq -c | sort -rn | head -n 15
 echo REPORT-END
-# with `keyring`: what a program of KDE's saves through KWallet, looked for in the GNOME keyring of the user logged in
+# with `keyring`: what a program of KDE's saves through KWallet, looked for in the keyring of the user logged in
 if [ -e /etc/xdg/kwalletrc ]; then
   tries=0
   until pgrep -u tester -x plasmashell > /dev/null || [ "$tries" -ge 150 ]; do tries=$((tries + 1)); sleep 1; done
@@ -163,10 +163,18 @@ if [ -e /etc/xdg/kwalletrc ]; then
   handle=$(wallet open "$name" 0 test | tr -dc '0-9-')
   wallet createFolder "$handle" Test test > /dev/null
   wallet writePassword "$handle" Test entry kept-by-kwallet test > /dev/null
-  echo "keyring: wallet \"$name\", in the GNOME keyring: $(as_user secret-tool lookup server Test user entry 2>&1)"
-  echo "keyring: $(cat /proc/[0-9]*/comm | grep -E '^(ksecretd|kwalletd6|gnome-keyring-d)$' | sort -u | paste -sd ' ' -)"
-  pacman -Qq | grep -E '^(gnome-keyring|kwallet-pam)$'
+  echo "keyring: wallet \"$name\", in the keyring: $(as_user secret-tool lookup server Test user entry 2>&1)"
+  # where the test put a GNOME keyring with this entry into the home directory, as another desktop leaves it
+  echo "keyring: saved there before the install: $(as_user secret-tool lookup server Old user kept 2>&1)"
+  echo "keyring: $(cat /proc/[0-9]*/comm 2> /dev/null | grep -E '^(ksecretd|kwalletd6|gnome-keyring-d|oo7-daemon)$' | sort -u | paste -sd ' ' -)"
+  pacman -Qq | grep -E '^(gnome-keyring|kwallet-pam|oo7)$'
   grep Secret /etc/xdg/xdg-desktop-portal/kde-portals.conf
+  if [ -e /usr/lib/oo7-daemon ]; then
+    echo "oo7: $(grep -l pam_oo7 /etc/pam.d/* | paste -sd ' ' -)"
+    as_user gdbus call --session -d org.freedesktop.impl.portal.desktop.oo7 -o /org/freedesktop/portal/desktop \
+      -m org.freedesktop.DBus.Peer.Ping 2>&1 | sed 's/^/oo7, its portal: /'
+    journalctl -b --no-pager -o cat | grep -i 'oo7' | head -n 20
+  fi
   runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user --failed --no-legend --plain
   echo LOGIN-REPORT-END
 fi

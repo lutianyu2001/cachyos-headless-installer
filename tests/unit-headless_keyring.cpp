@@ -20,3 +20,15 @@ TEST_CASE("the portal for secrets is the keyring's")
         == "# KDE\n[preferred]\norg.freedesktop.impl.portal.Secret=gnome-keyring\ndefault=kde\n");
     CHECK(with_secret_portal("", "gnome-keyring") == "[preferred]\norg.freedesktop.impl.portal.Secret=gnome-keyring\ndefault=kde\n");
 }
+
+TEST_CASE("logging in opens oo7's keyring")
+{
+    using headless::with_oo7_login;
+    CHECK(with_oo7_login("#%PAM-1.0\n# pam_gnome_keyring.so\nauth        include     system-login\n-auth       optional    pam_gnome_keyring.so\n"
+                         "-auth       optional    pam_kwallet5.so\n-session    optional    pam_gnome_keyring.so    auto_start\n")
+        == "#%PAM-1.0\n# pam_gnome_keyring.so\nauth        include     system-login\n-auth       optional    pam_oo7.so\n"
+           "-auth       optional    pam_kwallet5.so\n-session    optional    pam_oo7.so    auto_start\n");
+    // the files that have nothing to do with it are left alone
+    CHECK(with_oo7_login("#%PAM-1.0\n# pam_gnome_keyring.so\nauth include system-login\n").empty());
+    CHECK(with_oo7_login("").empty());
+}

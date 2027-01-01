@@ -64,7 +64,8 @@ kernels = ["linux-cachyos"]
 # login screen. docs/settings.md lists which.
 desktop = "kde"
 # Where programs save passwords. Empty: in what the desktop comes with, which for KDE is KWallet. `gnome-keyring`, only
-# with the desktop `kde`: in the GNOME keyring, those of KDE's own programs too, which KWallet hands on to it.
+# with the desktop `kde`: in the GNOME keyring, those of KDE's own programs too, which KWallet hands on to it. `oo7`,
+# only with `kde` alone: the same with oo7, a newer keyring.
 keyring = ""
 
 # `grub`, `systemd-boot`, `refind` or `limine`. GRUB reads the kernels from the root partition; the others keep

@@ -248,13 +248,16 @@ TEST_CASE("the largest size of the system log")
 TEST_CASE("the keyring is KDE's to choose")
 {
     for (const auto* lines : {"keyring = \"\"\n", "keyring = \"gnome-keyring\"\n", "keyring = \"gnome-keyring\"\ndesktop = [\"xfce\", \"kde\"]\n",
-             "keyring = \"gnome-keyring\"\nexcluded_packages = [\"kwallet-pam\"]\n"}) {
+             "keyring = \"gnome-keyring\"\nexcluded_packages = [\"kwallet-pam\"]\n", "keyring = \"oo7\"\n"}) {
         CHECK(checked(lines).empty());
     }
-    for (const auto* lines : {"keyring = \"kwallet\"\n", "keyring = \"gnome-keyring\"\ndesktop = \"xfce\"\n", "keyring = \"gnome-keyring\"\ndesktop = \"none\"\n"}) {
+    for (const auto* lines : {"keyring = \"kwallet\"\n", "keyring = \"gnome-keyring\"\ndesktop = \"xfce\"\n", "keyring = \"gnome-keyring\"\ndesktop = \"none\"\n",
+             "keyring = \"oo7\"\ndesktop = \"gnome\"\n", "keyring = \"oo7\"\ndesktop = [\"kde\", \"xfce\"]\n"}) {
         CHECK(checked(lines).contains("`keyring`"));
     }
     CHECK(checked("keyring = \"gnome-keyring\"\nexcluded_packages = [\"gnome-keyring\"]\n").contains("`excluded_packages`"));
+    CHECK(checked("keyring = \"oo7\"\nexcluded_packages = [\"oo7\"]\n").contains("`excluded_packages`"));
+    CHECK(checked("keyring = \"oo7\"\nadditional_packages = [\"gnome-keyring\"]\n").contains("`additional_packages`"));
 }
 
 TEST_CASE("scripts are read")

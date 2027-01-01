@@ -177,10 +177,17 @@ CachyOS's own look comes with the first desktop that has one; the others may sta
 keyring = "gnome-keyring"
 ```
 
-Where programs save passwords. Left out, they go into what the desktop comes with, which for KDE is KWallet. With
-`gnome-keyring` they go into the GNOME keyring, those of KDE's own programs too, and a home directory that is kept goes
-on using the passwords saved there by another desktop. Logging in with the password opens the keyring; with `autologin`
-it asks for its password when a program first needs it. Only with the desktop `kde`.
+Where programs save passwords. Left out, they go into what the desktop comes with, which for KDE is KWallet.
+
+| `keyring` | |
+|-|-|
+| `gnome-keyring` | the GNOME keyring; only with the desktop `kde` |
+| `oo7` | oo7, a newer keyring for the same programs; only with `kde` as the only desktop |
+
+With either, the passwords of KDE's own programs go there too, and a home directory that is kept goes on using those
+saved in the GNOME keyring by another desktop. `oo7` copies them into files of its own the first time: what it saves
+later is not seen by a system that still uses the GNOME keyring. Logging in with the password opens the keyring; with
+`autologin` it asks for its password when a program first needs it.
 
 ## Boot Loader
 

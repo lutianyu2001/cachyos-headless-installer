@@ -31,4 +31,21 @@ auto with_secret_portal(std::string_view portals, std::string_view keyring) noex
     return changed;
 }
 
+auto with_oo7_login(std::string_view pam) noexcept -> std::string {
+    constexpr auto kGnome = "pam_gnome_keyring.so"sv;
+
+    std::string changed{};
+    bool named{false};
+    for (const auto line : lines_of(pam)) {
+        const auto at = line.find(kGnome);
+        if (at == std::string_view::npos || trimmed(line).starts_with('#')) {
+            changed += fmt::format("{}\n", line);
+            continue;
+        }
+        named = true;
+        changed += fmt::format("{}pam_oo7.so{}\n", line.substr(0, at), line.substr(at + kGnome.size()));
+    }
+    return named ? changed : std::string{};
+}
+
 }  // namespace headless

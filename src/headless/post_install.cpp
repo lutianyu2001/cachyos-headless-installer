@@ -533,7 +533,9 @@ WantedBy=multi-user.target
             return {};
         }
         msg2(fmt::format("passwords that programs save: in \"{}\"", m_settings.keyring));
-        const auto portals = with_secret_portal(read_file(m_root + "/usr/share/xdg-desktop-portal/kde-portals.conf"), m_settings.keyring);
+        const bool oo7     = m_settings.keyring == "oo7"sv;
+        const auto portals = with_secret_portal(read_file(m_root + "/usr/share/xdg-desktop-portal/kde-portals.conf"),
+            oo7 ? "oo7-portal"sv : std::string_view{m_settings.keyring});
         const auto directory = "/etc/xdg/xdg-desktop-portal"s;
         std::error_code failed{};
         fs::create_directories(m_root + directory, failed);
@@ -542,7 +544,26 @@ WantedBy=multi-user.target
                 return wrong(fmt::format("could not write \"{}\"", file));
             }
         }
-        return {};
+        return oo7 ? oo7_login() : Result{};
+    }
+
+    // Login screens open the GNOME keyring by themselves, but not oo7's, and outside GNOME nothing starts it. A file in
+    // /etc/pam.d counts before the one of the same name in /usr/lib/pam.d.
+    auto oo7_login() -> Result {
+        for (const auto* directory : {"/etc/pam.d", "/usr/lib/pam.d"}) {
+            for (const auto& name : names_in(m_root + directory, ""sv)) {
+                const auto own = fmt::format("/etc/pam.d/{}", name);
+                std::error_code failed{};
+                if (directory != "/etc/pam.d"sv && fs::exists(m_root + own, failed)) {
+                    continue;
+                }
+                const auto pam = with_oo7_login(read_file(fmt::format("{}{}/{}", m_root, directory, name)));
+                if (!pam.empty() && !write_file(m_root + own, pam)) {
+                    return wrong(fmt::format("could not write \"{}\"", own));
+                }
+            }
+        }
+        return in_root({"systemctl", "--global", "enable", "oo7-daemon.service"}) ? Result{} : wrong("could not enable `oo7-daemon.service`");
     }
 
     // CachyOS sets a size of its own in /usr/lib/systemd/journald.conf.d/00-journal-size.conf; of the files that set
