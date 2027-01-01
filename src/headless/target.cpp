@@ -8,13 +8,15 @@
 #include "headless/ssh_keys.hpp"
 #include "headless/stock.hpp"
 
+#include <fcntl.h>        // for open, O_RDONLY, O_EXCL, O_CLOEXEC
 #include <sys/stat.h>     // for stat, S_ISBLK
 #include <sys/statvfs.h>  // for statvfs
 #include <sys/utsname.h>  // for uname
-#include <unistd.h>       // for mkdtemp
+#include <unistd.h>       // for close, mkdtemp
 
 #include <algorithm>   // for all_of, search, sort
-#include <cctype>      // for tolower
+#include <cctype>      // for isdigit, tolower
+#include <cerrno>      // for errno, EBUSY
 #include <cstdlib>     // for mkdtemp
 #include <filesystem>  // for canonical, directory_iterator, exists, is_directory, remove_all
 #include <fstream>     // for ifstream
@@ -99,6 +101,27 @@ auto system_in(const std::string& mounted) noexcept -> std::string {
     return {};
 }
 
+// The process that has a device mounted where this one does not see it, in a mount namespace of its own, as what was
+// started in a chroot and never ended has. Empty when there is none.
+auto mounted_by(const std::string& device) noexcept -> std::string {
+    std::error_code failed{};
+    for (fs::directory_iterator process{"/proc", failed}, end{}; !failed && process != end; process.increment(failed)) {
+        const auto id = process->path().filename().string();
+        if (!std::ranges::all_of(id, [](unsigned char letter) { return std::isdigit(letter) != 0; })) {
+            continue;
+        }
+        const auto mounts = read_file(process->path().string() + "/mountinfo");
+        for (const auto line : lines_of(mounts)) {
+            // what is mounted comes second after the dash
+            const auto dash = line.find(" - "sv);
+            if (dash != std::string_view::npos && line.substr(dash).contains(fmt::format(" {} ", device))) {
+                return fmt::format("\"{}\" (process {})", trimmed(read_file(process->path().string() + "/comm")), id);
+            }
+        }
+    }
+    return {};
+}
+
 // Why a partition cannot be formatted now, empty when it can.
 auto in_use(const std::string& device) noexcept -> std::string {
     if (run({"findmnt", "-rn", "-S", device}, {.quiet = true}).ok()) {
@@ -113,6 +136,13 @@ auto in_use(const std::string& device) noexcept -> std::string {
     std::error_code failed{};
     for (const auto& holder : fs::directory_iterator{fmt::format("/sys/class/block/{}/holders", device.substr(device.rfind('/') + 1)), failed}) {
         return fmt::format("\"{}\" is in use by \"{}\"", device, holder.path().filename().string());
+    }
+    // asked as the programs that format it ask: the kernel refuses whatever else uses it
+    if (const int opened = ::open(device.c_str(), O_RDONLY | O_EXCL | O_CLOEXEC); opened >= 0) {
+        ::close(opened);
+    } else if (errno == EBUSY) {
+        const auto process = mounted_by(device);
+        return process.empty() ? fmt::format("\"{}\" is in use", device) : fmt::format("\"{}\" is still mounted for {}: end that process first", device, process);
     }
     return {};
 }
