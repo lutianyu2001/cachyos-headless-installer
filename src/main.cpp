@@ -19,8 +19,9 @@
 #include "headless/scripts.hpp"
 #include "headless/signals.hpp"
 
-#include <fcntl.h>   // for open, O_WRONLY, O_CREAT, O_TRUNC, O_CLOEXEC
-#include <unistd.h>  // for geteuid, execvp, close
+#include <fcntl.h>     // for open, O_WRONLY, O_CREAT, O_TRUNC, O_CLOEXEC
+#include <sys/stat.h>  // for umask
+#include <unistd.h>    // for geteuid, execvp, close
 
 #include <csignal>      // for SIGINT
 #include <filesystem>   // for exists, is_directory
@@ -340,6 +341,10 @@ int main(int argc, char** argv) {
         error("could not start sudo");
         return 1;
     }
+
+    // The new system's directories get their modes from it: with a stricter one, such as 077, its users could read
+    // neither /usr nor /etc. What is secret is given its own mode where it is written.
+    ::umask(022);
 
     watch_signals();
     const auto prepared = prepare(settings_file, options);
