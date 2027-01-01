@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
 // Modified by Tianyu (Sky) Lu in 2026: added `post_install_hook`, `net_profiles_url`, `pacman_conf`,
-// `recovery` and the parameter `assume_headless`.
+// `recovery`, the mount options of a partition and the parameter `assume_headless`.
 
 #ifndef INSTALLER_CONFIG_HPP
 #define INSTALLER_CONFIG_HPP
@@ -46,6 +46,8 @@ struct PartitionConfig {
     std::string size;
     std::string fs_name;
     PartitionType type{PartitionType::Additional};
+    // instead of `InstallerConfig::mount_opts`
+    std::optional<std::string> mount_opts{};
 
     friend auto operator==(const PartitionConfig&, const PartitionConfig&) -> bool = default;
 };

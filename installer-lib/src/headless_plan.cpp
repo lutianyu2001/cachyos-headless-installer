@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: the plan takes partitions that exist already, with any number, and formats none.
+// Modified by Tianyu (Sky) Lu in 2026: the plan takes partitions that exist already, with any number, and formats none;
+// one for a directory may be on another disk, and each may have mount options of its own.
 
 #include "cachyos/headless_plan.hpp"
 
@@ -55,7 +56,7 @@ struct NumberedPartition final {
             continue;
         }
         // insert_partition_number does not know the names of loop devices (loop0p5)
-        if (!part.name.starts_with(device)) {
+        if (part.type != PartitionType::Additional && !part.name.starts_with(device)) {
             errors.push_back(fmt::format(FMT_COMPILE("partition '{}' is not on device '{}'"), part.name, device));
             continue;
         }
@@ -73,13 +74,14 @@ struct NumberedPartition final {
     -> gucc::fs::Partition {
     const auto fs_name = partition_fs_name(cfg, part);
     const auto fs_type = gucc::fs::string_to_filesystem_type(fs_name);
+    const auto defaults = [&] { return gucc::fs::get_default_mount_opts(fs_type, part.type == PartitionType::Additional ? gucc::disk::is_device_ssd(part.name) : is_ssd); };
     return gucc::fs::Partition{
         .fstype     = std::string{fs_name},
         .mountpoint = part.mountpoint,
         .uuid_str   = {},
         .device     = part.name,
         .size       = part.size,
-        .mount_opts = cfg.mount_opts.value_or(gucc::fs::get_default_mount_opts(fs_type, is_ssd)),
+        .mount_opts = part.mount_opts ? *part.mount_opts : cfg.mount_opts ? *cfg.mount_opts : defaults(),
     };
 }
 
@@ -226,11 +228,14 @@ auto headless_strategy_from_config(const InstallerConfig& cfg, bool is_efi) noex
     if (!selections) {
         return std::unexpected(std::vector{std::move(selections).error()});
     }
-    if (selections->swap.type != SwapSelection::Type::None || !selections->additional.empty()) {
-        return std::unexpected(std::vector{"this build only takes a root and an EFI system partition"s});
+    if (selections->swap.type != SwapSelection::Type::None) {
+        return std::unexpected(std::vector{"this build takes no swap partition"s});
     }
     selections->root.format_requested = false;
     selections->esp.format_requested  = false;
+    for (auto& additional : selections->additional) {
+        additional.format_requested = false;
+    }
     return PartitionStrategy{partition_strategy::ApplyLayout{
         .selections      = *std::move(selections),
         .zfs_setup       = std::move(zfs_setup),

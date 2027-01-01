@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: expects `ApplyLayout` with existing partitions and nothing formatted.
+// Modified by Tianyu (Sky) Lu in 2026: expects `ApplyLayout` with existing partitions, also more than two, and nothing formatted.
 
 #include "doctest_compatibility.h"
 
@@ -119,7 +119,7 @@ TEST_CASE("headless partitioning")
 
         REQUIRE_FALSE(layout->selections.btrfs_subvolumes.empty());
     }
-    SECTION("nothing is formatted, and only the root and the ESP are taken")
+    SECTION("nothing is formatted")
     {
         const auto strategy = headless_strategy_from_config(valid_uefi_config(), true);
         REQUIRE(strategy.has_value());
@@ -130,14 +130,24 @@ TEST_CASE("headless partitioning")
         REQUIRE_FALSE(layout->selections.esp.format_requested);
         REQUIRE(layout->selections.additional.empty());
     }
-    SECTION("a third partition is refused")
+    SECTION("a partition for a directory may be on another disk and have mount options of its own")
     {
         auto cfg = valid_uefi_config();
-        cfg.partitions.push_back(PartitionConfig{.name = "/dev/nvme0n1p3"s, .mountpoint = "/home"s, .size = "100G"s, .fs_name = "ext4"s, .type = PartitionType::Additional});
+        cfg.partitions.push_back(PartitionConfig{.name = "/dev/sda3"s, .mountpoint = "/home"s, .size = "100G"s, .fs_name = "ext4"s, .type = PartitionType::Additional, .mount_opts = "nodev"s});
 
         const auto strategy = headless_strategy_from_config(cfg, true);
-        REQUIRE_FALSE(strategy.has_value());
-        REQUIRE(contains(joined_errors(strategy.error()), "only takes a root and an EFI system partition"sv));
+        REQUIRE(strategy.has_value());
+        const auto& additional = std::get<strategy::ApplyLayout>(*strategy).selections.additional;
+        REQUIRE_EQ(additional.size(), 1);
+        REQUIRE_EQ(additional.front().device, "/dev/sda3"sv);
+        REQUIRE_EQ(additional.front().mount_opts, "nodev"sv);
+        REQUIRE_FALSE(additional.front().format_requested);
+    }
+    SECTION("a swap partition is refused")
+    {
+        auto cfg = valid_uefi_config();
+        cfg.partitions.push_back(PartitionConfig{.name = "/dev/nvme0n1p3"s, .mountpoint = ""s, .size = "8G"s, .fs_name = "swap"s, .type = PartitionType::Additional});
+        REQUIRE_FALSE(headless_strategy_from_config(cfg, true).has_value());
     }
     SECTION("existing partitions keep their numbers, gaps included")
     {
