@@ -3,6 +3,7 @@
 
 #include "headless/post_install.hpp"
 #include "headless/files.hpp"
+#include "headless/keyboard.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
 #include "headless/scripts.hpp"
@@ -11,10 +12,11 @@
 #include <sys/stat.h>  // for chmod, chown
 #include <unistd.h>    // for chown
 
-#include <algorithm>   // for find_if, sort, any_of
+#include <algorithm>   // for find_if, sort, any_of, contains
 #include <cctype>      // for tolower
 #include <filesystem>  // for directory_iterator, exists, is_symlink, copy_file
 #include <regex>       // for regex, regex_replace, regex_search
+#include <tuple>       // for tuple
 
 #include <fmt/format.h>
 
@@ -82,8 +84,8 @@ class Setup final {
       : m_prepared(prepared), m_settings(prepared.settings), m_shared(std::move(shared)), m_root(std::move(root)) { }
 
     auto all() -> Result {
-        for (const auto step : {&Setup::passwords, &Setup::ssh_host_keys, &Setup::numbers_and_dates, &Setup::directory_modes,
-                 &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard_variant, &Setup::system_log,
+        for (const auto step : {&Setup::passwords, &Setup::user, &Setup::ssh_host_keys, &Setup::network_connections, &Setup::numbers_and_dates,
+                 &Setup::directory_modes, &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard, &Setup::system_log,
                  &Setup::kernel_crash_logs, &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers,
                  &Setup::scripts}) {
             if (auto done = (this->*step)(); !done) {
@@ -107,7 +109,8 @@ class Setup final {
                                 : in_root({"chpasswd", "-e"}, fmt::format("{}:{}\n", user, hash));
         };
         // root's is the user's, unless root has one of its own
-        if (!set(m_settings.user_name, m_settings.password_hash)
+        const bool none = m_settings.user_without_password;
+        if (!(none ? in_root({"passwd", "-d", m_settings.user_name}) : set(m_settings.user_name, m_settings.password_hash))
             || !set("root"sv, m_settings.root_password_hash.empty() ? m_settings.password_hash : m_settings.root_password_hash)) {
             return wrong("could not set the passwords");
         }
@@ -170,11 +173,12 @@ class Setup final {
         return conf.save() ? Result{} : wrong("could not write \"/etc/locale.conf\"");
     }
 
-    // the installer's subvolumes come with the mode of a new directory, not the one their directories have in a
-    // package
+    // the installer's subvolumes and the file systems of other partitions come with the mode of a new directory, not
+    // the one their directories have in a package
     auto directory_modes() -> Result {
-        if (::chmod((m_root + "/root").c_str(), 0750) != 0 || ::chmod((m_root + "/var/tmp").c_str(), 01777) != 0) {
-            return wrong("could not set the modes of \"/root\" and \"/var/tmp\"");
+        if (::chmod((m_root + "/root").c_str(), 0750) != 0 || ::chmod((m_root + "/tmp").c_str(), 01777) != 0
+            || ::chmod((m_root + "/var/tmp").c_str(), 01777) != 0) {
+            return wrong("could not set the modes of \"/root\", \"/tmp\" and \"/var/tmp\"");
         }
         return {};
     }
@@ -400,26 +404,70 @@ class Setup final {
         return {};
     }
 
-    auto keyboard_variant() -> Result {
-        const auto& variant = m_settings.keymap_variant;
-        if (variant.empty()) {
+    // what the keyboard has besides its layouts, which the installer has written down
+    auto keyboard() -> Result {
+        const auto wanted = keyboard_of(m_settings);
+        if (wanted.model.empty() && wanted.variants.empty() && wanted.options.empty()) {
             return {};
         }
-        msg2(fmt::format("keyboard variant: {}", variant));
+        msg2(fmt::format("keyboard: {}", wanted.layouts));
         auto x11 = TextFile::load(m_root + "/etc/X11/xorg.conf.d/00-keyboard.conf");
-        const auto layout = std::ranges::find_if(x11.lines, [](const std::string& line) { return line.contains("Option \"XkbLayout\""sv); });
-        if (layout == x11.lines.end()) {
-            return wrong("could not set the keyboard variant in \"/etc/X11/xorg.conf.d/00-keyboard.conf\"");
+        auto vconsole = TextFile::load(m_root + "/etc/vconsole.conf");
+        std::erase_if(vconsole.lines, [](const std::string& line) { return line.starts_with("XKB"sv); });
+        vconsole.lines.push_back(fmt::format("XKBLAYOUT={}", wanted.layouts));
+        auto after = std::ranges::find_if(x11.lines, [](const std::string& line) { return line.contains("Option \"XkbLayout\""sv); });
+        if (after == x11.lines.end()) {
+            return wrong("could not set the keyboard in \"/etc/X11/xorg.conf.d/00-keyboard.conf\"");
         }
-        x11.lines.insert(layout + 1, fmt::format("        Option \"XkbVariant\" \"{}\"", variant));
+        for (const auto& [x11_name, console_name, value] : {std::tuple{"XkbModel"sv, "XKBMODEL"sv, wanted.model},
+                 std::tuple{"XkbVariant"sv, "XKBVARIANT"sv, wanted.variants}, std::tuple{"XkbOptions"sv, "XKBOPTIONS"sv, wanted.options}}) {
+            if (!value.empty()) {
+                after = x11.lines.insert(after + 1, fmt::format("        Option \"{}\" \"{}\"", x11_name, value));
+                vconsole.lines.push_back(fmt::format("{}={}", console_name, value));
+            }
+        }
         if (!x11.save()) {
             return wrong("could not write \"/etc/X11/xorg.conf.d/00-keyboard.conf\"");
         }
-        auto vconsole = TextFile::load(m_root + "/etc/vconsole.conf");
-        std::erase_if(vconsole.lines, [](const std::string& line) { return line.starts_with("XKBLAYOUT="sv) || line.starts_with("XKBVARIANT="sv); });
-        vconsole.lines.push_back(fmt::format("XKBLAYOUT={}", m_settings.keymap));
-        vconsole.lines.push_back(fmt::format("XKBVARIANT={}", variant));
         return vconsole.save() ? Result{} : wrong("could not write \"/etc/vconsole.conf\"");
+    }
+
+    auto user() -> Result {
+        const auto& name = m_settings.user_name;
+        if (!std::ranges::contains(m_settings.user_groups, "wheel"sv) && !in_root({"gpasswd", "-d", name, "wheel"})) {
+            return wrong("could not take the user out of the group \"wheel\"");
+        }
+        if (m_prepared.target.authorized_keys.empty()) {
+            return {};
+        }
+        msg2("SSH public keys");
+        const auto directory = fmt::format("/home/{}/.ssh", name);
+        const auto file      = directory + "/authorized_keys";
+        if (!in_root({"install", "-d", "-m", "700", "-o", name, directory}) || !write_file(m_root + file, m_prepared.target.authorized_keys, 0600)
+            || !in_root({"chmod", "600", file}) || !in_root({"chown", "-R", fmt::format("{}:", name), directory})) {
+            return wrong(fmt::format("could not write \"{}\"", file));
+        }
+        return in_root({"systemctl", "enable", "sshd.service"}) ? Result{} : wrong("could not enable `sshd.service`");
+    }
+
+    auto network_connections() -> Result {
+        const auto& connections = m_prepared.target.connections;
+        if (connections.empty()) {
+            return {};
+        }
+        msg2("network connections");
+        const auto directory = "/etc/NetworkManager/system-connections"s;
+        if (!in_root({"install", "-d", "-m", "700", directory})) {
+            return wrong(fmt::format("could not make \"{}\"", directory));
+        }
+        for (const auto& connection : connections) {
+            // NetworkManager passes over one that others may read
+            const auto to = fmt::format("{}{}/{}", m_root, directory, connection.file);
+            if (!write_file(to, connection.content, 0600) || ::chmod(to.c_str(), 0600) != 0) {
+                return wrong(fmt::format("could not write \"{}/{}\"", directory, connection.file));
+            }
+        }
+        return {};
     }
 
     // CachyOS sets a size of its own in /usr/lib/systemd/journald.conf.d/00-journal-size.conf; of the files that set
@@ -482,6 +530,9 @@ class Setup final {
                 if (line.starts_with("GRUB_DISTRIBUTOR="sv)) {
                     line = "GRUB_DISTRIBUTOR=\"CachyOS\"";
                 }
+            }
+            if (m_settings.list_other_systems) {
+                grub.lines.emplace_back("GRUB_DISABLE_OS_PROBER=false");
             }
             // the first kernel named is the one started by default, whichever sorts first
             grub.lines.push_back(fmt::format("GRUB_TOP_LEVEL=\"/boot/vmlinuz-{}\"", first_kernel));
@@ -585,6 +636,30 @@ class Setup final {
             const auto words = words_of(line);
             return !line.starts_with('#') && words.size() >= 3 && std::ranges::find(words.begin() + 1, words.end(), "swap"s) != words.end();
         });
+        // `genfstab` writes what the kernel makes of the options, and the install mounts with some of them alone
+        const auto options_of = [&](std::string_view mount, const std::string& options) {
+            for (auto& line : fstab.lines) {
+                if (const auto words = words_of(line); words.size() == 6 && !words[0].starts_with('#') && words[1] == mount) {
+                    line = fmt::format("{}\t{}\t{}\t{}\t{} {}", words[0], words[1], words[2], options, words[4], words[5]);
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (const auto& options = m_settings.root_mount_options; !options.empty()) {
+            auto mounts = subvolumes_of(m_settings);
+            if (mounts.empty()) {
+                mounts.push_back({.name = {}, .mount = "/"});
+            }
+            for (const auto& [name, mount] : mounts) {
+                if (!options_of(mount, name.empty() ? options : fmt::format("subvol=/{},{}", name, options))) {
+                    return wrong(fmt::format("\"/etc/fstab\" has no line for \"{}\"", mount));
+                }
+            }
+        }
+        if (auto added = formatted_partitions(fstab, options_of); !added) {
+            return added;
+        }
         if (!m_settings.fstab.empty()) {
             std::error_code failed{};
             for (const auto entry : lines_of(m_settings.fstab)) {
@@ -604,6 +679,36 @@ class Setup final {
             }
         }
         return fstab.save() ? Result{} : wrong("could not write \"/etc/fstab\"");
+    }
+
+    // the options of the partitions that were formatted besides the root partition, and the swap among them
+    template <typename OptionsOf>
+    auto formatted_partitions(TextFile& fstab, const OptionsOf& options_of) const -> Result {
+        int encrypted{0};
+        for (std::size_t i = 0; i < m_settings.partitions_to_format.size(); ++i) {
+            const auto& entry     = m_settings.partitions_to_format[i];
+            const auto& formatted = m_prepared.target.also_formatted[i];
+            if (!entry.is_swap()) {
+                if (!entry.mount_options.empty() && !options_of(entry.mount, entry.mount_options)) {
+                    return wrong(fmt::format("\"/etc/fstab\" has no line for \"{}\"", entry.mount));
+                }
+            } else if (entry.file_system == "encrypted-swap"sv) {
+                const auto name = ++encrypted == 1 ? "swap"s : fmt::format("swap{}", encrypted);
+                auto crypttab   = TextFile::load(m_root + "/etc/crypttab");
+                crypttab.lines.push_back(fmt::format("{}\tPARTUUID={}\t/dev/urandom\tswap,cipher=aes-xts-plain64,size=512", name, formatted.partuuid));
+                if (formatted.partuuid.empty() || !crypttab.save()) {
+                    return wrong("could not write \"/etc/crypttab\"");
+                }
+                fstab.lines.push_back(fmt::format("/dev/mapper/{}\tnone\tswap\tdefaults\t0 0", name));
+            } else {
+                const auto uuid = run({"blkid", "-p", "-s", "UUID", "-o", "value", formatted.device}, {.quiet = true}).output;
+                if (uuid.empty()) {
+                    return wrong(fmt::format("could not read the UUID of the swap on \"{}\"", formatted.device));
+                }
+                fstab.lines.push_back(fmt::format("UUID={}\tnone\tswap\tdefaults\t0 0", uuid));
+            }
+        }
+        return {};
     }
 
     // the initial ramdisks again, with the keymap and whatever `fstab` changed, and the boot menu from the

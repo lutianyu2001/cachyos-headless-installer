@@ -91,6 +91,10 @@ auto download_text(std::string_view address) noexcept -> std::expected<std::stri
             return std::move(answer.text);
         }
         problem = answer.status_code == 0 ? answer.error.message : fmt::format("HTTP status {}", answer.status_code);
+        // the server has no such file; 408 and 429 ask for patience
+        if (answer.status_code >= 400 && answer.status_code < 500 && answer.status_code != 408 && answer.status_code != 429) {
+            break;
+        }
     }
     return std::unexpected(fmt::format("could not download {}: {}", address, problem));
 }
@@ -453,6 +457,30 @@ auto Stock::open() noexcept -> std::expected<void, std::string> {
     return {};
 }
 
+auto Stock::package_lists(const Settings& settings) const noexcept -> std::expected<std::string, std::string> {
+    const auto& wanted = settings.package_lists;
+    if (!is_address(wanted)) {
+        return wanted.empty() ? read_file(fmt::format("{}/{}", m_index, kInstallerLists)) : settings.package_lists_content;
+    }
+    // with the address they came from, for an install from this directory with other settings
+    const auto kept = m_index + "/package-lists.toml";
+    const auto from = m_index + "/package-lists.address";
+    if (read_file(from) == wanted) {
+        return read_file(kept);
+    }
+    if (!m_online) {
+        return std::unexpected(fmt::format("`package_lists`: the download directory does not hold {}: download again with these settings", wanted));
+    }
+    const auto text = download_text(wanted);
+    if (!text) {
+        return std::unexpected(fmt::format("`package_lists`: {}", text.error()));
+    }
+    if (!write_file(kept, *text) || !write_file(from, wanted)) {
+        return std::unexpected(fmt::format("could not write to \"{}\"", m_index));
+    }
+    return *text;
+}
+
 auto Stock::remove_damaged() const noexcept -> bool {
     // pacman takes a damaged package out of its cache, where only a link to it is
     std::vector<fs::path> damaged{};
@@ -654,17 +682,21 @@ auto Stock::rehearse(const Settings& settings) noexcept -> std::expected<void, s
         }
         return {};
     }
-    const auto script = m_shared + "/ask-chwd";
-    if (!write_file(script, kAskChwd)) {
-        return std::unexpected(fmt::format("could not write \"{}\"", script));
+    std::vector<std::string> drivers{};
+    if (settings.install_drivers) {
+        const auto script = m_shared + "/ask-chwd";
+        if (!write_file(script, kAskChwd)) {
+            return std::unexpected(fmt::format("could not write \"{}\"", script));
+        }
+        std::vector<std::string> ask{"unshare", "--mount", "sh", script, m_shared + "/chwd", root};
+        ask.insert(ask.end(), settings.kernels.begin(), settings.kernels.end());
+        const auto asked = run(ask);
+        if (!asked.ok()) {
+            return std::unexpected("could not work out the drivers this computer needs"s);
+        }
+        drivers = packages_asked_for(asked.output);
     }
-    std::vector<std::string> ask{"unshare", "--mount", "sh", script, m_shared + "/chwd", root};
-    ask.insert(ask.end(), settings.kernels.begin(), settings.kernels.end());
-    const auto asked = run(ask);
-    if (!asked.ok()) {
-        return std::unexpected("could not work out the drivers this computer needs"s);
-    }
-    for (const auto& packages : {packages_asked_for(asked.output), desktop, shell, boot_loader}) {
+    for (const auto& packages : {drivers, desktop, shell, boot_loader}) {
         if (auto done = install(packages); !done) {
             return done;
         }
@@ -681,7 +713,7 @@ auto Stock::obtain_for_any(const Settings& settings, const std::string& configur
     std::vector<std::vector<std::string>> choices{{"intel-ucode"}, {"amd-ucode"}};
     std::error_code failed{};
     for (const auto& entry : fs::recursive_directory_iterator{"/var/lib/chwd/db", failed}) {
-        if (entry.path().filename() == "profiles.toml"sv) {
+        if (settings.install_drivers && entry.path().filename() == "profiles.toml"sv) {
             for (auto& packages : driver_packages(read_file(entry.path().string()), settings.kernels, [&](const std::string& name) { return known.contains(name); })) {
                 choices.push_back(std::move(packages));
             }

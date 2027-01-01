@@ -124,6 +124,7 @@ add_executable(${PROJECT_NAME}
    src/headless/boot_entry.cpp src/headless/boot_entry.hpp
    src/headless/downloads.cpp src/headless/downloads.hpp
    src/headless/environment.cpp src/headless/environment.hpp
+   src/headless/file_system.cpp src/headless/file_system.hpp
    src/headless/files.cpp src/headless/files.hpp
    src/headless/firewall.cpp src/headless/firewall.hpp
    src/headless/format.cpp src/headless/format.hpp
@@ -131,6 +132,7 @@ add_executable(${PROJECT_NAME}
    src/headless/keyboard.cpp src/headless/keyboard.hpp
    src/headless/licenses.cpp src/headless/licenses.hpp
    src/headless/messages.cpp src/headless/messages.hpp
+   src/headless/network.cpp src/headless/network.hpp
    src/headless/others.cpp src/headless/others.hpp
    src/headless/packages.cpp src/headless/packages.hpp
    src/headless/post_install.cpp src/headless/post_install.hpp
@@ -139,6 +141,7 @@ add_executable(${PROJECT_NAME}
    src/headless/scripts.cpp src/headless/scripts.hpp
    src/headless/settings.cpp src/headless/settings.hpp
    src/headless/signals.cpp src/headless/signals.hpp
+   src/headless/ssh_keys.cpp src/headless/ssh_keys.hpp
    src/headless/stock.cpp src/headless/stock.hpp
    src/headless/download_directory.cpp src/headless/download_directory.hpp
    src/headless/target.cpp src/headless/target.hpp

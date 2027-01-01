@@ -27,15 +27,17 @@ user_name = "<USER_NAME>"
 - [文件系统与加密](#文件系统与加密)
 - [防火墙](#防火墙)
 - [软件包](#软件包)
-- [SSH 主机密钥](#ssh-主机密钥)
+- [网络连接](#网络连接)
+- [SSH](#ssh)
 - [内核参数与其他文件系统](#内核参数与其他文件系统)
 - [系统日志](#系统日志)
 - [内核崩溃日志](#内核崩溃日志)
+- [脚本](#脚本)
 - [多个设置文件](#多个设置文件)
 
 ## 分区
 
-列出分区及其 `PARTUUID`：
+列出各个分区及其 `PARTUUID`：
 
 ```sh
 lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID
@@ -43,10 +45,37 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID
 
 | 设置项 | 值 |
 |-|-|
-| `root` | 用于安装的分区；**该分区会被格式化** |
+| `root` | 要安装到的分区；**该分区会被格式化** |
 | `esp` | EFI 系统分区；其中只会放入 CachyOS 的引导加载程序和恢复镜像 |
 
-`root` 和 `esp` 必须位于同一块磁盘上。也可以直接写 `/dev/nvme0n1p5` 这样的设备。
+两者必须位于同一块磁盘上。也可以直接写 `/dev/nvme0n1p5` 这样的设备。
+
+### 更多分区
+
+也可以格式化其他分区，用于新系统的某个目录或作为 swap。这些分区必须已经存在，并且可以位于另一块磁盘上。**其中的所有内容都会丢失。**
+
+```toml
+[[partitions_to_format]]
+partition = "PARTUUID=<PARTUUID>"
+file_system = "ext4"
+mount = "/home"
+
+[[partitions_to_format]]
+partition = "PARTUUID=<PARTUUID>"
+file_system = "swap"
+```
+
+它们写在所有其他设置之后，和[脚本](#脚本)放在一起。
+
+| 键 | 值 |
+|-|-|
+| `partition` | 分区，写法与 `root` 相同 |
+| `file_system` | `btrfs`、`xfs`、`ext4`、`f2fs`、`swap` 或 `encrypted-swap` |
+| `mount` | 该分区要挂载到的目录，swap 不写。不能是 `/boot`、`/etc`、`/usr` 或系统启动所依赖的其他目录 |
+| `label` | 文件系统的标签，`encrypted-swap` 不写 |
+| `mount_options` | 挂载时使用的选项，以逗号分隔 |
+
+计算机无法休眠到 `encrypted-swap`。`encrypt_root` 不会加密这些分区中的任何一个。对于需要保留文件的分区，应改为写入 [`fstab`](#内核参数与其他文件系统)。
 
 ## 用户
 
@@ -57,19 +86,21 @@ password_hash = "<HASH>"
 user_shell = "/usr/bin/zsh"
 ```
 
-运行 `openssl passwd -6` 后，它会提示输入密码，然后打印出对应的 `<HASH>`。
+运行 `openssl passwd -6` 时，程序会要求输入密码，并输出对应的 `<HASH>`。
 
-| 设置项 | 值 | 省略时 |
+| 设置项 | 取值 | 省略时 |
 |-|-|-|
-| `full_name` | 登录界面显示的名字 | 无 |
-| `password_hash` | 用户密码的哈希值 | 提示输入 |
+| `full_name` | 登录界面上显示的名称 | 无 |
+| `password_hash` | 用户密码的哈希值 | 会要求输入 |
 | `root_password_hash` | root 密码的哈希值 | 与用户密码相同 |
-| `autologin` | `true` 表示无需密码即可登录第一个桌面；第一个桌面为 `cosmic` 或 `none` 时不可用 | `false` |
+| `user_without_password` | `true`：用户没有密码，系统也不会要求输入密码，`sudo` 也不例外 | `false` |
+| `autologin` | `true`：无需密码即可登录到第一个桌面，第一个桌面为 `cosmic` 或 `none` 时不可用 | `false` |
 | `user_shell` | `/bin/bash`、`/usr/bin/zsh` 或 `/usr/bin/fish` | `/bin/bash` |
+| `user_groups` | 用户所属的用户组。其中不包含 `wheel` 时，就无法使用 `sudo` | `wheel`、`rfkill`、`sys`、`users`、`lp`、`video`、`network`、`storage`、`audio` |
 
 ## 语言、键盘与时间
 
-下面这个示例使用中文，日期和数字采用美国格式，键盘使用不带死键的德语布局：
+示例配置将语言设为中文，日期和数字采用美国写法，键盘使用不带死键的德语布局：
 
 ```toml
 locale = "zh_CN.UTF-8"
@@ -84,8 +115,33 @@ timezone = "America/New_York"
 | `locale` | `en_US.UTF-8` |
 | `numbers_dates_locale` | 与 `locale` 相同 |
 | `keymap` | `us` |
-| `keymap_variant` | 按照布局原本的设置 |
+| `keymap_variant` | 布局保持原样 |
+| `second_keymap`、`second_keymap_variant` | 没有第二布局 |
+| `keymap_switch` | `alt_shift_toggle` |
+| `keyboard_model` | 未设置 |
 | `timezone` | `UTC` |
+| `hardware_clock` | `utc` |
+
+配置两个布局，用 Caps Lock 切换：
+
+```toml
+keymap = "us"
+second_keymap = "ru"
+keymap_switch = "caps_toggle"
+```
+
+会话启动时使用第一个布局。如果唯一配置的布局不含拉丁字母，系统会在它前面加上 `us`。
+
+以下命令会分别列出布局、变体、模型和切换方式的名称；配置时，切换方式的名称不带 `grp:` 前缀：
+
+```sh
+localectl list-x11-keymap-layouts
+localectl list-x11-keymap-variants <LAYOUT>
+localectl list-x11-keymap-models
+localectl list-x11-keymap-options | grep '^grp:'
+```
+
+如果这台电脑还会启动 Windows，请设置 `hardware_clock = "local"`，否则两个系统会互相改动对方的时间。
 
 ## 内核与桌面
 
@@ -118,17 +174,19 @@ boot_entry = "last"
 
 | `boot_loader` | |
 |-|-|
-| `grub` | 将内核保存在根分区中 |
-| `systemd-boot`、`limine` | 将内核保存在 EFI 系统分区中，该分区需要为内核预留空间 |
-| `refind` | 与上一项相同，且只能通过启动项或其他启动菜单启动 |
+| `grub` | 将内核存放于根分区中 |
+| `systemd-boot`、`limine` | 将内核存放于 EFI 系统分区中，该分区需为内核预留空间 |
+| `refind` | 内核同样存放于 EFI 系统分区中，并且只能通过启动项或其他启动菜单启动 |
 
 | `boot_entry` | |
 |-|-|
-| `last` | 计算机继续启动它当前启动的系统 |
+| `last` | 计算机继续启动目前启动的系统 |
 | `first` | 计算机启动 CachyOS |
-| `none` | 不会向固件添加启动项，CachyOS 由其他系统的启动菜单启动 |
+| `none` | 固件中不添加启动项，CachyOS 由其他系统的启动菜单启动 |
 
-如果使用桌面环境，启动菜单中还会提供 CachyOS 的恢复镜像，用于恢复 btrfs 快照。它会在 EFI 系统分区中占用约 80 MiB 空间。设置 `excluded_packages = ["cachyos-recovery"]` 可将其排除。该软件包日后更新时，会为恢复镜像添加一个启动项，排在启动顺序的末尾。
+`list_other_systems = true` 会在 GRUB 菜单中列出本机的其他系统：Windows，以及根分区既未加密、也不位于 btrfs 子卷中的 Linux 系统。
+
+使用桌面环境时，启动菜单还会提供 CachyOS 的恢复镜像，用于恢复 btrfs 快照。它会在 EFI 系统分区中占用约 80 MiB 空间；设置 `excluded_packages = ["cachyos-recovery"]` 可将其排除。该软件包后续的更新会为该镜像添加一个启动项，排在启动顺序的最后。
 
 ## 文件系统与加密
 
@@ -137,10 +195,24 @@ root_file_system = "btrfs"
 encrypt_root = true
 ```
 
-- `root_file_system`：可设为 `btrfs`、`xfs`、`ext4`、`f2fs` 或 `zfs`。启动菜单可以启动 `btrfs` 快照，但 systemd-boot 的启动菜单除外。使用 `zfs` 时，运行安装程序的环境需要提供其内核模块。
+- `root_file_system`：可选值为 `btrfs`、`xfs`、`ext4`、`f2fs` 或 `zfs`。引导菜单可以启动 `btrfs` 快照，但 systemd-boot 的引导菜单除外。使用 `zfs` 时，运行安装程序的环境需要提供其内核模块。
 - `encrypt_root`：每次启动计算机时都需要输入口令。同时使用 `zfs` 和 `grub` 时不能加密。
-- `encryption_passphrase`：省略时会提示输入。使用 `zfs` 时，口令至少需要 8 个字符。
-- `root_uuid`：新文件系统的 UUID。省略时，分区会保留现有的 UUID，其他系统中指定该 UUID 的启动菜单仍可继续工作。使用 `zfs` 时不可用。
+- `encryption_passphrase`：省略该选项时，会要求输入口令。使用 `zfs` 时，口令至少需要 8 个字符。
+- `root_uuid`：新文件系统的 UUID。省略时，分区会沿用原有的 UUID，其他系统中引用了该 UUID 的引导菜单仍能正常工作。使用 `zfs` 时不可用。
+- `root_mount_options`：根文件系统的挂载选项。使用 `zfs` 时不可用。
+
+使用与 CachyOS 默认不同的 btrfs 子卷：
+
+```toml
+root_mount_options = "noatime,compress=zstd:3"
+btrfs_subvolumes = [
+  { name = "@", mount = "/" },
+  { name = "@home", mount = "/home" },
+  { name = "@log", mount = "/var/log" },
+]
+```
+
+`/` 对应的子卷始终是 `@`。它的快照不会包含其他子卷中的内容。
 
 ## 防火墙
 
@@ -270,15 +342,39 @@ additional_packages = ["neovim", "podman"]
 excluded_packages = ["cachyos-fish-config"]
 ```
 
-- `additional_package_groups`：图形安装程序的“Additional packages”页面中默认未勾选的包组，例如 `Printing-Support`、`Support for HP Printer/Scanner` 或 `Accessibility Tools`。
-- `additional_packages`：来自 CachyOS 软件仓库的更多软件包。
-- `excluded_packages`：原本会被安装但会被排除的软件包。
+- `additional_package_groups`：图形化安装程序的 “Additional packages” 页面上默认未勾选的分组，例如 `Printing-Support`、`Support for HP Printer/Scanner` 或 `Accessibility Tools`。
+- `additional_packages`：来自 CachyOS 软件仓库的额外软件包。
+- `excluded_packages`：原本会被安装、但被排除在外的软件包。
+- `install_drivers`：设为 `false` 时不添加适用于本机硬件的驱动，例如 NVIDIA 的驱动。
+- `update_reminders`：设为 `false` 时不安装提醒更新的 `cachy-update`。
+- `package_lists`：用于代替 CachyOS 的 [`net-profiles.toml`](https://github.com/CachyOS/New-Cli-Installer/blob/master/net-profiles.toml) 的软件包和服务列表，格式与之相同，可以是一个地址，也可以是一个相对于设置文件所在位置的文件。
 
-`ufw` 和 `firewalld` 不能写入这两个列表，使用哪一个由 `firewall` 决定。
+`ufw` 和 `firewalld` 不能写入 `additional_packages` 和 `excluded_packages`，使用哪一个由 `firewall` 决定。
 
-## SSH 主机密钥
+## 网络连接
 
-保留这台计算机当前的密钥，以便其他计算机继续识别它。将私钥放入一个文件：
+将运行安装程序的系统上 NetworkManager 保存的网络连接一并带上，包括无线网络的密码：
+
+```toml
+copy_network_connections = true
+```
+
+## SSH
+
+### 公钥
+
+使用密钥通过 SSH 登录：
+
+```toml
+ssh_authorized_keys = "<PUBLIC_KEY_FILE>"
+firewall_allow = ["22/tcp"]
+```
+
+该值既可以是文件，也可以是密钥本身（`ssh-ed25519 ...`）；若要配置多个密钥，则每个密钥占一行，放在 `"""` 之间。firewalld 无需这条规则即可放行 SSH。
+
+### 主机密钥
+
+保留这台计算机当前的密钥，让其他计算机仍能识别它。把私钥写入一个文件：
 
 ```sh
 sudo sh -c 'umask 077; cat /etc/ssh/ssh_host_*_key > <KEY_FILE>'
@@ -288,7 +384,7 @@ sudo sh -c 'umask 077; cat /etc/ssh/ssh_host_*_key > <KEY_FILE>'
 ssh_host_keys = "<KEY_FILE>"
 ```
 
-相对路径从设置文件所在位置开始解析。如果有多个文件，则每个文件占一行，放在 `"""` 之间。省略时，系统会获得新密钥。
+相对路径以设置文件所在的位置为起点计算。如果有多个文件，就把这些文件写在 `"""` 之间，每行写一个。如果省略这一项，系统会使用新的密钥。
 
 ## 内核参数与其他文件系统
 

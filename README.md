@@ -43,7 +43,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 
 ## Features
 
-- Formats only the partition you name
+- Formats only the partitions you name
 - Leaves the partition table, the other partitions and the other systems' boot files as they are, and checks it
 - One static program for any x86_64 Linux system, installed or live
 - Asks everything before it starts, or nothing with `--yes`
@@ -52,6 +52,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - Settings files that extend one another
 - GRUB, systemd-boot, rEFInd or Limine
 - btrfs, XFS, ext4, F2FS or ZFS, encrypted or not
+- Partitions of their own for `/home`, swap and others
 - CachyOS's desktops except Budgie, Sway and UKUI, or none; some of them together
 - ufw or firewalld, set up with your own rules, or no firewall
 
@@ -129,7 +130,7 @@ Recommended order:
    ```
 
 It shows the plan and asks whether to install or only to download, then for the passwords, and once more before it
-formats the partition it names.
+formats the partitions it names.
 
 Ctrl+C pauses the download. From there it goes on, ends and keeps the files for another run, or ends and deletes them.
 Once the partition is being formatted, an interrupted install has to be run again.

@@ -6,7 +6,9 @@
 
 #include <algorithm>   // for all_of, find, none_of
 #include <array>       // for array
+#include <cstdint>     // for uint32_t
 #include <filesystem>  // for path, exists, absolute
+#include <functional>  // for less
 #include <map>         // for map
 #include <optional>    // for optional
 #include <ranges>      // for views::reverse
@@ -24,6 +26,7 @@
 #include <toml++/toml.h>
 
 namespace fs = std::filesystem;
+using namespace std::string_literals;
 using namespace std::string_view_literals;
 
 namespace headless {
@@ -37,7 +40,7 @@ struct Field {
     Member member;
 };
 
-// every key a settings file may hold, besides `extends`, `desktop`, `scripts` and the firewall's
+// every key a settings file may hold, besides `extends`, `desktop`, the firewall's and the lists of tables
 const std::array kFields{
     Field{"root"sv, &Settings::root},
     Field{"esp"sv, &Settings::esp},
@@ -46,22 +49,36 @@ const std::array kFields{
     Field{"full_name"sv, &Settings::full_name},
     Field{"password_hash"sv, &Settings::password_hash},
     Field{"root_password_hash"sv, &Settings::root_password_hash},
+    Field{"user_without_password"sv, &Settings::user_without_password},
     Field{"autologin"sv, &Settings::autologin},
     Field{"user_shell"sv, &Settings::user_shell},
+    Field{"user_groups"sv, &Settings::user_groups},
     Field{"locale"sv, &Settings::locale},
     Field{"numbers_dates_locale"sv, &Settings::numbers_dates_locale},
     Field{"keymap"sv, &Settings::keymap},
     Field{"keymap_variant"sv, &Settings::keymap_variant},
+    Field{"second_keymap"sv, &Settings::second_keymap},
+    Field{"second_keymap_variant"sv, &Settings::second_keymap_variant},
+    Field{"keymap_switch"sv, &Settings::keymap_switch},
+    Field{"keyboard_model"sv, &Settings::keyboard_model},
     Field{"timezone"sv, &Settings::timezone},
+    Field{"hardware_clock"sv, &Settings::hardware_clock},
     Field{"kernels"sv, &Settings::kernels},
     Field{"boot_loader"sv, &Settings::boot_loader},
     Field{"root_file_system"sv, &Settings::root_file_system},
+    Field{"root_mount_options"sv, &Settings::root_mount_options},
     Field{"encrypt_root"sv, &Settings::encrypt_root},
     Field{"encryption_passphrase"sv, &Settings::encryption_passphrase},
     Field{"boot_entry"sv, &Settings::boot_entry},
+    Field{"list_other_systems"sv, &Settings::list_other_systems},
     Field{"additional_package_groups"sv, &Settings::additional_package_groups},
     Field{"additional_packages"sv, &Settings::additional_packages},
     Field{"excluded_packages"sv, &Settings::excluded_packages},
+    Field{"package_lists"sv, &Settings::package_lists},
+    Field{"install_drivers"sv, &Settings::install_drivers},
+    Field{"update_reminders"sv, &Settings::update_reminders},
+    Field{"copy_network_connections"sv, &Settings::copy_network_connections},
+    Field{"ssh_authorized_keys"sv, &Settings::ssh_authorized_keys},
     Field{"ssh_host_keys"sv, &Settings::ssh_host_keys},
     Field{"root_uuid"sv, &Settings::root_uuid},
     Field{"kernel_parameters"sv, &Settings::kernel_parameters},
@@ -79,6 +96,10 @@ constexpr std::array kBootLoaders{"grub"sv, "systemd-boot"sv, "refind"sv, "limin
 constexpr std::array kFileSystems{"btrfs"sv, "xfs"sv, "ext4"sv, "f2fs"sv, "zfs"sv};
 constexpr std::array kShells{"/bin/bash"sv, "/bin/zsh"sv, "/usr/bin/zsh"sv, "/usr/bin/fish"sv};
 constexpr std::array kBootEntries{"last"sv, "first"sv, "none"sv};
+constexpr std::array kClocks{"utc"sv, "local"sv};
+constexpr std::array kPartitionUses{"btrfs"sv, "xfs"sv, "ext4"sv, "f2fs"sv, "swap"sv, "encrypted-swap"sv};
+// what the system needs before it mounts anything, or what is no directory of a disk
+constexpr std::array kNoMount{"/bin"sv, "/boot"sv, "/dev"sv, "/etc"sv, "/lib"sv, "/lib64"sv, "/proc"sv, "/run"sv, "/sbin"sv, "/sys"sv, "/usr"sv};
 
 // "`a`, `b` or `c`"
 template <std::size_t N>
@@ -249,39 +270,68 @@ auto read_rules(const toml::node& node, std::string_view setting) -> std::expect
     return rules;
 }
 
-// The entries of `scripts`, their files named from where `file` is. The error comes without the file.
-auto read_script_entries(const toml::node& node, const std::string& file) -> std::expected<std::vector<Script>, std::string> {
-    constexpr std::array times{"download"sv, "packages"sv, "end"sv};
+// An entry of a list of tables: where it is in the file, and its values.
+struct Entry {
+    std::uint32_t line{};
+    std::map<std::string, std::string, std::less<>> values{};
+
+    // empty when the entry leaves the key out
+    [[nodiscard]] auto operator[](std::string_view key) const -> std::string {
+        const auto found = values.find(key);
+        return found == values.end() ? std::string{} : found->second;
+    }
+};
+
+// The entries of a list of tables, each a table of strings with some of `keys`. `way` says how an entry is written.
+// The error comes without the file.
+template <std::size_t N>
+auto read_entries(const toml::node& node, std::string_view setting, const std::array<std::string_view, N>& keys, std::string_view way)
+    -> std::expected<std::vector<Entry>, std::string> {
     const auto wrong = [](const toml::node& where, std::string_view text) {
         return std::unexpected(fmt::format("line {}: {}", where.source().begin.line, text));
     };
     const auto* list = node.as_array();
     if (list == nullptr) {
-        return wrong(node, "each script is written under `[[scripts]]`, with `when` and `run`");
+        return wrong(node, fmt::format("each entry of `{}` is written {}", setting, way));
     }
-    std::vector<Script> scripts{};
+    std::vector<Entry> entries{};
     for (const auto& element : *list) {
         const auto* table = element.as_table();
         if (table == nullptr) {
-            return wrong(element, "each script is written under `[[scripts]]`, with `when` and `run`");
+            return wrong(element, fmt::format("each entry of `{}` is written {}", setting, way));
         }
-        Script script{};
+        Entry entry{.line = element.source().begin.line};
         for (const auto& [key, value] : *table) {
             const auto name = key.str();
-            if (name != "when"sv && name != "run"sv) {
-                return wrong(value, fmt::format("a script has `when` and `run`, not \"{}\"; other settings go above the first `[[scripts]]`", name));
+            if (!one_of(keys, name)) {
+                return wrong(value, fmt::format("an entry of `{0}` has {1}, not \"{2}\"; other settings go above the first `[[{0}]]`", setting, listed(keys), name));
             }
             const auto text = value.value<std::string>();
             if (!value.is_string() || !text || text->empty()) {
                 return wrong(value, fmt::format("`{}` takes a string in quotes", name));
             }
-            (name == "when"sv ? script.when : script.run) = *text;
+            entry.values.emplace(name, *text);
         }
+        entries.push_back(std::move(entry));
+    }
+    return entries;
+}
+
+// The entries of `scripts`, their files named from where `file` is. The error comes without the file.
+auto read_script_entries(const toml::node& node, const std::string& file) -> std::expected<std::vector<Script>, std::string> {
+    constexpr std::array times{"download"sv, "packages"sv, "end"sv};
+    const auto entries = read_entries(node, "scripts"sv, std::array{"when"sv, "run"sv}, "under `[[scripts]]`, with `when` and `run`"sv);
+    if (!entries) {
+        return std::unexpected(entries.error());
+    }
+    std::vector<Script> scripts{};
+    for (const auto& entry : *entries) {
+        Script script{.when = entry["when"sv], .run = entry["run"sv]};
         if (!one_of(times, script.when)) {
-            return wrong(element, fmt::format("`when` of a script: {}", listed(times)));
+            return std::unexpected(fmt::format("line {}: `when` of a script: {}", entry.line, listed(times)));
         }
         if (script.run.empty()) {
-            return wrong(element, "a script has no `run`, the file to run");
+            return std::unexpected(fmt::format("line {}: a script has no `run`, the file to run", entry.line));
         }
         script.run = (fs::path{file}.parent_path() / script.run).lexically_normal().string();
         scripts.push_back(std::move(script));
@@ -402,6 +452,125 @@ auto precedence(const std::string& file, const Sources& sources) -> std::expecte
     }
 }
 
+// the directories that lines of /etc/fstab mount
+auto mounted_by(std::string_view fstab) -> std::vector<std::string> {
+    std::vector<std::string> mounts{};
+    for (const auto line : lines_of(fstab)) {
+        if (auto words = words_of(line); words.size() >= 2 && !words[0].starts_with('#')) {
+            mounts.push_back(std::move(words[1]));
+        }
+    }
+    return mounts;
+}
+
+// What is wrong with a directory something is to be mounted at, empty when nothing is.
+auto wrong_mount(const std::string& path) -> std::string {
+    const bool plain = path.starts_with('/') && fs::path{path}.lexically_normal().string() == path && (path == "/" || !path.ends_with('/'))
+        && std::ranges::all_of(path, [](char ch) { return word(ch) || ch == '/' || ch == '.'; });
+    if (!plain) {
+        return fmt::format("not a directory such as \"/home\": \"{}\"", path);
+    }
+    if (std::ranges::any_of(kNoMount, [&](std::string_view directory) { return is_within(path, directory); })) {
+        return fmt::format("\"{}\" stays on the root file system", path);
+    }
+    return {};
+}
+
+// the longest label each file system takes
+auto longest_label(std::string_view file_system) -> std::size_t {
+    return file_system == "xfs"sv ? 12 : file_system == "swap"sv ? 15 : file_system == "ext4"sv ? 16 : 255;
+}
+
+// What is wrong with the options a file system is to be mounted with, empty when nothing is. Whether it takes them
+// is tried later.
+auto wrong_options(std::string_view options) -> std::string {
+    if (!std::ranges::all_of(options, [](char ch) { return word(ch) || "=,:./@+%"sv.contains(ch); }) || options.starts_with(',') || options.ends_with(',')) {
+        return fmt::format("options joined by commas, such as `noatime,compress=zstd:3`, not \"{}\"", options);
+    }
+    if (fmt::format(",{}", options).contains(",subvol"sv)) {
+        return "which subvolume is mounted where is said by `btrfs_subvolumes`";
+    }
+    return {};
+}
+
+auto wrong_partitions(const Settings& settings) -> std::string {
+    std::vector<std::string> mounts{};
+    std::vector<std::string> partitions{settings.root, settings.esp};
+    const auto by_fstab = mounted_by(settings.fstab);
+    for (const auto& entry : settings.partitions_to_format) {
+        const auto wrong = [&](std::string_view text) { return fmt::format("`partitions_to_format`, \"{}\": {}", entry.partition, text); };
+        if (entry.partition.empty()) {
+            return "`partitions_to_format`: an entry has no `partition`";
+        }
+        if (!check_setting("root"sv, entry.partition).empty()) {
+            return wrong("`PARTUUID=<...>` or a device such as \"/dev/nvme0n1p6\"");
+        }
+        if (std::ranges::find(partitions, entry.partition) != partitions.end()) {
+            return wrong("this partition is named a second time");
+        }
+        partitions.push_back(entry.partition);
+        if (!one_of(kPartitionUses, entry.file_system)) {
+            return wrong(fmt::format("`file_system` is {}", listed(kPartitionUses)));
+        }
+        if (!std::ranges::all_of(entry.label, [](char ch) { return word(ch) || ch == '.'; }) || entry.label.size() > longest_label(entry.file_system)) {
+            return wrong(fmt::format("`label`: letters, digits, \"-\", \"_\" and \".\", at most {} with `{}`", longest_label(entry.file_system), entry.file_system));
+        }
+        if (entry.is_swap()) {
+            if (!entry.mount.empty() || !entry.mount_options.empty()) {
+                return wrong("swap has no `mount` and no `mount_options`");
+            }
+            if (entry.file_system == "encrypted-swap"sv && !entry.label.empty()) {
+                return wrong("encrypted swap has no `label`");
+            }
+            continue;
+        }
+        if (entry.mount.empty()) {
+            return wrong("`mount`, the directory it is for, is missing");
+        }
+        if (const auto problem = entry.mount == "/"sv ? "`root` is the partition for \"/\""s : wrong_mount(entry.mount); !problem.empty()) {
+            return wrong(fmt::format("`mount`: {}", problem));
+        }
+        if (const auto problem = wrong_options(entry.mount_options); !problem.empty()) {
+            return wrong(fmt::format("`mount_options`: {}", problem));
+        }
+        if (std::ranges::find(mounts, entry.mount) != mounts.end() || std::ranges::find(by_fstab, entry.mount) != by_fstab.end()) {
+            return wrong(fmt::format("something else is mounted at \"{}\" already", entry.mount));
+        }
+        mounts.push_back(entry.mount);
+    }
+    const auto& subvolumes = settings.btrfs_subvolumes;
+    if (subvolumes.empty()) {
+        return {};
+    }
+    if (settings.root_file_system != "btrfs"sv) {
+        return "`btrfs_subvolumes`: only with `root_file_system = \"btrfs\"`";
+    }
+    std::vector<std::string> names{};
+    for (const auto& [name, mount] : subvolumes) {
+        if (name.empty() || !std::ranges::all_of(name, [](char ch) { return word(ch) || ch == '@' || ch == '.'; }) || name.starts_with('.')) {
+            return fmt::format("`btrfs_subvolumes`: `name` has letters, digits, \"@\", \"-\", \"_\" and \".\", not \"{}\"", name);
+        }
+        if ((mount == "/"sv) != (name == "@"sv)) {
+            return "`btrfs_subvolumes`: the one for \"/\" is named \"@\", and no other is";
+        }
+        if (const auto problem = wrong_mount(mount); !problem.empty()) {
+            return fmt::format("`btrfs_subvolumes`, \"{}\": {}", name, problem);
+        }
+        if (std::ranges::find(names, name) != names.end()) {
+            return fmt::format("`btrfs_subvolumes`: \"{}\" is named twice", name);
+        }
+        if (std::ranges::find(mounts, mount) != mounts.end()) {
+            return fmt::format("`btrfs_subvolumes`, \"{}\": something else is mounted at \"{}\" already", name, mount);
+        }
+        names.push_back(name);
+        mounts.push_back(mount);
+    }
+    if (std::ranges::find(names, "@"sv) == names.end()) {
+        return "`btrfs_subvolumes`: `{ name = \"@\", mount = \"/\" }` is missing";
+    }
+    return {};
+}
+
 // Puts the values of one file into `settings`, over what is there.
 auto apply(Settings& settings, const std::string& file, const toml::table& table) -> std::optional<std::string> {
     for (const auto& [key, node] : table) {
@@ -433,6 +602,30 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
             settings.scripts = std::move(*scripts);
             continue;
         }
+        if (name == "partitions_to_format"sv) {
+            const auto entries = read_entries(node, name, std::array{"partition"sv, "mount"sv, "file_system"sv, "label"sv, "mount_options"sv},
+                "under `[[partitions_to_format]]`, with `partition`, `file_system` and `mount`"sv);
+            if (!entries) {
+                return fmt::format("\"{}\", {}", file, entries.error());
+            }
+            settings.partitions_to_format.clear();
+            for (const auto& entry : *entries) {
+                settings.partitions_to_format.push_back({.partition = entry["partition"sv], .mount = entry["mount"sv],
+                    .file_system = entry["file_system"sv], .label = entry["label"sv], .mount_options = entry["mount_options"sv]});
+            }
+            continue;
+        }
+        if (name == "btrfs_subvolumes"sv) {
+            const auto entries = read_entries(node, name, std::array{"name"sv, "mount"sv}, "as `{ name = \"@home\", mount = \"/home\" }`"sv);
+            if (!entries) {
+                return fmt::format("\"{}\", {}", file, entries.error());
+            }
+            settings.btrfs_subvolumes.clear();
+            for (const auto& entry : *entries) {
+                settings.btrfs_subvolumes.push_back({.name = entry["name"sv], .mount = entry["mount"sv]});
+            }
+            continue;
+        }
         if (name == "desktop"sv) {
             auto desktops = strings_of(node);
             if (!desktops) {
@@ -452,6 +645,12 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
         }
         if (name == "ssh_host_keys"sv) {
             settings.ssh_host_keys_directory = fs::path{file}.parent_path().string();
+        }
+        if (name == "ssh_authorized_keys"sv) {
+            settings.ssh_authorized_keys_directory = fs::path{file}.parent_path().string();
+        }
+        if (name == "package_lists"sv && !settings.package_lists.empty() && !is_address(settings.package_lists)) {
+            settings.package_lists = (fs::path{file}.parent_path() / settings.package_lists).lexically_normal().string();
         }
     }
     return std::nullopt;
@@ -485,6 +684,32 @@ auto load_settings(const std::string& file) noexcept -> std::expected<Settings, 
     }
     settings.files = std::move(*order);
     return settings;
+}
+
+auto is_within(std::string_view path, std::string_view directory) noexcept -> bool {
+    return path == directory || directory == "/"sv || (path.starts_with(directory) && path.substr(directory.size()).starts_with('/'));
+}
+
+auto is_address(std::string_view lists) noexcept -> bool {
+    return lists.starts_with("https://"sv) || lists.starts_with("http://"sv);
+}
+
+auto subvolumes_of(const Settings& settings) noexcept -> std::vector<Subvolume> {
+    if (settings.root_file_system != "btrfs"sv) {
+        return {};
+    }
+    auto subvolumes = settings.btrfs_subvolumes;
+    if (subvolumes.empty()) {
+        subvolumes = {{"@", "/"}, {"@home", "/home"}, {"@root", "/root"}, {"@srv", "/srv"}, {"@cache", "/var/cache"}, {"@tmp", "/var/tmp"},
+            {"@log", "/var/log"}};
+        std::erase_if(subvolumes, [&](const Subvolume& subvolume) {
+            return std::ranges::any_of(settings.partitions_to_format, [&](const PartitionToFormat& entry) {
+                return !entry.mount.empty() && is_within(subvolume.mount, entry.mount);
+            });
+        });
+    }
+    std::ranges::stable_sort(subvolumes, {}, &Subvolume::mount);
+    return subvolumes;
 }
 
 auto is_uuid(std::string_view value) noexcept -> bool {
@@ -551,6 +776,11 @@ auto kernel_command_line(const Settings& settings) noexcept -> std::string {
         // CachyOS's kernels are built not to write their last messages into the firmware's variables
         parameters += fmt::format("{}efi_pstore.pstore_disable=0", parameters.empty() ? "" : " ");
     }
+    // some options are refused once the file system is mounted; those of btrfs are not, and its snapshots are started
+    // with parameters of their own
+    if (!settings.root_mount_options.empty() && settings.root_file_system != "btrfs"sv) {
+        parameters += fmt::format("{}rootflags={}", parameters.empty() ? "" : " ", settings.root_mount_options);
+    }
     return parameters;
 }
 
@@ -594,6 +824,30 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
     if (!std::ranges::all_of(settings.keymap_variant, word)) {
         return wrong("`keymap_variant`: a variant such as `dvorak` or `nodeadkeys`");
     }
+    if (!std::ranges::all_of(settings.second_keymap, word) || settings.second_keymap == settings.keymap) {
+        return wrong(fmt::format("`second_keymap`: another layout than `keymap`, such as `us`, not \"{}\"", settings.second_keymap));
+    }
+    if (!std::ranges::all_of(settings.second_keymap_variant, word) || (settings.second_keymap.empty() && !settings.second_keymap_variant.empty())) {
+        return wrong("`second_keymap_variant`: a variant of `second_keymap`");
+    }
+    if (settings.keymap_switch.empty() || !std::ranges::all_of(settings.keymap_switch, word)) {
+        return wrong(fmt::format("`keymap_switch`: keys such as `alt_shift_toggle` or `caps_toggle`, not \"{}\"", settings.keymap_switch));
+    }
+    if (!std::ranges::all_of(settings.keyboard_model, word)) {
+        return wrong("`keyboard_model`: a model such as `pc105`");
+    }
+    if (!one_of(kClocks, settings.hardware_clock)) {
+        return wrong(fmt::format("`hardware_clock`: {}", listed(kClocks)));
+    }
+    for (const auto& group : settings.user_groups) {
+        if (group.empty() || group.size() > 32 || digit(group.front()) || group.front() == '-'
+            || !std::ranges::all_of(group, [](char ch) { return lower(ch) || digit(ch) || ch == '_' || ch == '-'; })) {
+            return wrong(fmt::format("`user_groups`: not a group: \"{}\"", group));
+        }
+    }
+    if (settings.user_without_password && !settings.password_hash.empty()) {
+        return wrong("`user_without_password`: `password_hash` gives the user a password");
+    }
     const auto& desktops = settings.desktops;
     if (desktops.empty() || !std::ranges::all_of(desktops, [](const std::string& desktop) { return one_of(kDesktops, desktop); })) {
         return wrong(fmt::format("`desktop`: {}, or a list of them", listed(kDesktops)));
@@ -616,6 +870,24 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
     }
     if (!one_of(kFileSystems, settings.root_file_system)) {
         return wrong(fmt::format("`root_file_system`: {}", listed(kFileSystems)));
+    }
+    if (settings.list_other_systems && settings.boot_loader != "grub"sv) {
+        return wrong("`list_other_systems`: only with `boot_loader = \"grub\"`");
+    }
+    if (auto problem = wrong_partitions(settings); !problem.empty()) {
+        return wrong(std::move(problem));
+    }
+    if (const auto& options = settings.root_mount_options; !options.empty()) {
+        if (settings.root_file_system == "zfs"sv) {
+            return wrong("`root_mount_options`: a ZFS pool takes none");
+        }
+        if (const auto problem = wrong_options(options); !problem.empty()) {
+            return wrong(fmt::format("`root_mount_options`: {}", problem));
+        }
+    }
+    if (!settings.ssh_authorized_keys.empty()
+        && std::ranges::any_of(mounted_by(settings.fstab), [&](const std::string& mount) { return mount != "/"sv && is_within(fmt::format("/home/{}", settings.user_name), mount); })) {
+        return wrong("`ssh_authorized_keys`: `fstab` mounts a home directory that is there already, whose own \".ssh/authorized_keys\" counts");
     }
     if (settings.encryption_passphrase.contains('\n')) {
         return wrong("`encryption_passphrase`: one line");

@@ -18,7 +18,8 @@ namespace headless {
 struct Prepared {
     Settings settings{};
     Target target{};
-    // typed at the terminal: the password where the settings hold no hash, the passphrase where they hold none
+    // typed at the terminal: the password where the settings hold no hash (root's alone where the user has none), the
+    // passphrase where they hold none
     std::string password{};
     std::string passphrase{};
     // everything is downloaded and nothing installed

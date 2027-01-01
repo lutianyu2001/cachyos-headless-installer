@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "headless/install.hpp"
+#include "headless/file_system.hpp"
 #include "headless/files.hpp"
 #include "headless/format.hpp"
 #include "headless/keyboard.hpp"
@@ -34,6 +35,7 @@
 #include <filesystem>  // for create_directories, exists, rename
 #include <fstream>     // for ifstream
 #include <memory>      // for make_shared
+#include <ranges>      // for views::split
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
@@ -100,18 +102,35 @@ auto write_ssh_keys(const std::string& keys, const std::string& directory) noexc
     return key.empty() ? std::expected<void, std::string>{} : finish();
 }
 
-// whether the keyboard layout has the variant, by the list X11's keyboard data comes with
-auto has_variant(std::string_view layout, std::string_view variant) noexcept -> bool {
-    std::string section{};
-    for (const auto line : lines_of(read_file("/usr/share/X11/xkb/rules/base.lst"))) {
-        const auto words = words_of(line);
-        if (words.size() >= 2 && words[0] == "!"sv) {
-            section = words[1];
-        } else if (section == "variant"sv && words.size() >= 2 && words[0] == variant && words[1] == fmt::format("{}:", layout)) {
-            return true;
+// What the install itself mounts a file system with: its settings without those that would keep the system from being
+// written to it. The new system has them all from its first start on.
+auto options_for_install(const std::string& options) noexcept -> std::string {
+    constexpr std::array later{"ro"sv, "noexec"sv, "nosuid"sv, "nodev"sv, "user"sv, "users"sv, "owner"sv, "group"sv, "noauto"sv, "nofail"sv};
+    std::string kept{"defaults"};
+    for (const auto part : options | std::views::split(',')) {
+        const std::string_view option{part};
+        if (!std::ranges::contains(later, option) && !option.starts_with("x-"sv)) {
+            kept += fmt::format(",{}", option);
         }
     }
-    return false;
+    return kept;
+}
+
+// whether the file systems take the options they are to be mounted with
+auto check_options(const Settings& settings, const std::string& shared) noexcept -> std::expected<void, std::string> {
+    if (!settings.root_mount_options.empty()) {
+        if (const auto tried = try_options(settings.root_file_system, settings.root_mount_options, shared); !tried) {
+            return std::unexpected(fmt::format("`root_mount_options`: {}", tried.error()));
+        }
+    }
+    for (const auto& entry : settings.partitions_to_format) {
+        if (!entry.mount_options.empty()) {
+            if (const auto tried = try_options(entry.file_system, entry.mount_options, shared); !tried) {
+                return std::unexpected(fmt::format("`partitions_to_format`, \"{}\": `mount_options`: {}", entry.partition, tried.error()));
+            }
+        }
+    }
+    return {};
 }
 
 // pacstrap and arch-chroot would mount the firmware's variables into the new system, where the boot loaders'
@@ -264,11 +283,21 @@ auto make_ready(const Prepared& prepared, const std::string& shared, const Ready
     }
 
     msg2("working out the packages");
-    if (auto written = write_package_lists(settings, stock.index(), shared + "/net-profiles.toml"); !written) {
+    const auto lists = stock.package_lists(settings);
+    if (!lists) {
+        return fail(lists.error());
+    }
+    if (auto written = write_package_lists(settings, *lists, stock.index(), shared + "/net-profiles.toml"); !written) {
         return fail(written.error());
     }
-    if (!settings.keymap_variant.empty() && !has_variant(settings.keymap, settings.keymap_variant)) {
-        return fail(fmt::format("`keymap_variant`: the keyboard layout \"{}\" has no variant \"{}\"", settings.keymap, settings.keymap_variant));
+    if (const auto problem = check_keyboard(settings, read_file("/usr/share/X11/xkb/rules/base.lst")); !problem.empty()) {
+        return fail(problem);
+    }
+    // the kernel that installs takes them or not; with `any_computer` that is another one
+    if (!prepared.any_computer) {
+        if (const auto taken = check_options(settings, shared); !taken) {
+            return fail(taken.error());
+        }
     }
     const auto& firewall = settings.firewall;
     if (!firewall.allow.empty() || !firewall.deny.empty()) {
@@ -351,16 +380,40 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
         PartitionConfig{.name = target.esp_dev, .mountpoint = grub ? "/boot/efi" : "/boot", .size = "1G", .fs_name = "vfat", .type = PartitionType::Boot},
         PartitionConfig{.name = target.root_dev, .mountpoint = "/", .size = "100%", .fs_name = settings.root_file_system, .type = PartitionType::Root},
     };
-    config.use_default_subvolumes = true;
+    if (!settings.root_mount_options.empty()) {
+        config.partitions.back().mount_opts = options_for_install(settings.root_mount_options);
+    }
+    for (std::size_t i = 0; i < settings.partitions_to_format.size(); ++i) {
+        // swap is only written down for the new system
+        if (const auto& entry = settings.partitions_to_format[i]; !entry.is_swap()) {
+            config.partitions.push_back({.name = target.also_formatted[i].device, .mountpoint = entry.mount, .size = "1G", .fs_name = entry.file_system, .type = PartitionType::Additional});
+            if (!entry.mount_options.empty()) {
+                config.partitions.back().mount_opts = options_for_install(entry.mount_options);
+            }
+        }
+    }
+    config.use_default_subvolumes = false;
+    for (const auto& [name, mount] : subvolumes_of(settings)) {
+        config.subvolumes.push_back({.subvolume = fmt::format("/{}", name), .mountpoint = mount});
+    }
     config.hostname               = settings.host_name;
     config.locale                 = settings.locale;
-    config.xkbmap                 = settings.keymap;
+    config.xkbmap                 = keyboard_of(settings).layouts;
     config.console_keymap         = console_keymap(settings.keymap, settings.keymap_variant);
     config.timezone               = settings.timezone;
     config.user_name              = settings.user_name;
     config.user_pass              = throwaway;
     config.root_pass              = throwaway;
     config.user_shell             = settings.user_shell;
+    config.user_groups            = settings.user_groups;
+    // the installer's library refuses a user outside `wheel`: taken out of it again once the system is installed
+    if (!std::ranges::contains(config.user_groups, "wheel"sv)) {
+        config.user_groups.emplace_back("wheel");
+    }
+    if (settings.user_without_password) {
+        // as the graphical installer does: some login screens let its members in without asking
+        config.user_groups.emplace_back("nopasswdlogin");
+    }
     config.kernel                 = kernels;
     config.desktop           = desktop_names(settings);
     config.bootloader        = settings.boot_loader;
@@ -370,7 +423,8 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     // default is left to it
     config.os_prober         = settings.boot_loader != "limine"sv;
     config.recovery          = installs_recovery(settings);
-    config.hw_clock          = "utc";
+    config.hw_clock          = settings.hardware_clock == "local"sv ? "localtime" : "utc";
+    config.chwd              = settings.install_drivers;
     config.net_profiles_url  = fmt::format("file://{}/net-profiles.toml", shared);
     config.pacman_conf       = fmt::format("{}{}", shared, kTargetConfiguration);
     if (!prepared.passphrase.empty() && settings.encrypt_root) {

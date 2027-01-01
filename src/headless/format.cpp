@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "headless/format.hpp"
+#include "headless/file_system.hpp"
 #include "headless/files.hpp"
 #include "headless/run.hpp"
 
-#include <sys/utsname.h>  // for uname
-#include <unistd.h>       // for symlink
+#include <unistd.h>  // for symlink
 
-#include <algorithm>   // for contains
-#include <charconv>    // for from_chars
+#include <algorithm>   // for any_of
 #include <chrono>      // for milliseconds
-#include <filesystem>  // for directory_iterator, exists, is_symlink
+#include <filesystem>  // for exists, is_symlink
 #include <thread>      // for sleep_for
 #include <vector>      // for vector
 
@@ -56,44 +55,6 @@ void lasting_name(const std::string& directory, const std::string& name, const s
     static_cast<void>(::symlink(device.c_str(), link.c_str()));
 }
 
-// lts_6.12.conf as two numbers
-auto version_of(std::string_view text) noexcept -> std::pair<int, int> {
-    int major{};
-    int minor{};
-    const auto dot = text.find('.');
-    std::from_chars(text.data(), text.data() + std::min(dot, text.size()), major);
-    if (dot != std::string_view::npos) {
-        const auto rest = text.substr(dot + 1);
-        std::from_chars(rest.data(), rest.data() + rest.size(), minor);
-    }
-    return {major, minor};
-}
-
-// mkfs.xfs turns on features that an older kernel does not mount, and the kernel running now is the one that
-// mounts the partition for the install: the features of the newest long-term kernel that is not newer than it.
-auto xfs_preset() noexcept -> std::string {
-    struct utsname system{};
-    if (::uname(&system) != 0) {
-        return {};
-    }
-    const auto running = version_of(system.release);
-    std::pair<int, int> best{};
-    std::string preset{};
-    std::error_code failed{};
-    for (const auto& entry : fs::directory_iterator{"/usr/share/xfsprogs/mkfs", failed}) {
-        const auto name = entry.path().filename().string();
-        if (!name.starts_with("lts_"sv) || !name.ends_with(".conf"sv)) {
-            continue;
-        }
-        const auto version = version_of(std::string_view{name}.substr(4, name.size() - 9));
-        if (version <= running && version > best) {
-            best   = version;
-            preset = entry.path().string();
-        }
-    }
-    return preset;
-}
-
 // The pool and its datasets as CachyOS's installer makes them, the pool named by the partition's lasting name.
 auto make_pool(const Prepared& prepared) noexcept -> std::expected<void, std::string> {
     const auto& settings = prepared.settings;
@@ -124,8 +85,13 @@ auto make_pool(const Prepared& prepared) noexcept -> std::expected<void, std::st
         std::string_view where;
         std::string_view mounts;
     };
-    // a directory that the settings' `fstab` mounts gets no dataset, which would be mounted over it
+    // a directory that the settings mount something else at gets no dataset, which would be mounted over it
     std::vector<std::string> taken{};
+    for (const auto& entry : settings.partitions_to_format) {
+        if (!entry.is_swap()) {
+            taken.push_back(entry.mount);
+        }
+    }
     for (const auto entry : lines_of(settings.fstab)) {
         if (const auto words = words_of(entry); words.size() >= 2 && !words[0].starts_with('#')) {
             taken.push_back(words[1]);
@@ -134,7 +100,7 @@ auto make_pool(const Prepared& prepared) noexcept -> std::expected<void, std::st
     for (const auto& dataset : {Dataset{"ROOT"sv, "none"sv, "off"sv}, Dataset{"ROOT/cos"sv, "none"sv, "off"sv},
              Dataset{"ROOT/cos/root"sv, "/"sv, "noauto"sv}, Dataset{"ROOT/cos/home"sv, "/home"sv, "on"sv},
              Dataset{"ROOT/cos/varcache"sv, "/var/cache"sv, "on"sv}, Dataset{"ROOT/cos/varlog"sv, "/var/log"sv, "on"sv}}) {
-        if (dataset.mounts == "on"sv && std::ranges::contains(taken, dataset.where)) {
+        if (dataset.mounts == "on"sv && std::ranges::any_of(taken, [&](const std::string& mount) { return is_within(dataset.where, mount); })) {
             continue;
         }
         if (!run({"zfs", "create", "-o", "compression=lz4", "-o", fmt::format("canmount={}", dataset.mounts), "-o",
@@ -191,27 +157,11 @@ auto format(const Prepared& prepared) noexcept -> std::expected<void, std::strin
         target = mapped();
     }
     const auto& uuid = settings.root_uuid;
-    Outcome made{};
-    if (settings.root_file_system == "btrfs"sv) {
-        made = run({"mkfs.btrfs", "-q", "-f", "-U", uuid, target}, {.show = true});
-    } else if (settings.root_file_system == "ext4"sv) {
-        made = run({"mkfs.ext4", "-q", "-F", "-U", uuid, target}, {.show = true});
-    } else if (settings.root_file_system == "xfs"sv) {
-        std::vector<std::string> mkfs{"mkfs.xfs", "-q", "-f"};
-        if (const auto preset = xfs_preset(); !preset.empty()) {
-            mkfs.insert(mkfs.end(), {"-c", fmt::format("options={}", preset)});
-        }
-        mkfs.insert(mkfs.end(), {"-m", fmt::format("uuid={}", uuid), target});
-        made = run(mkfs, {.show = true});
-    } else if (settings.root_file_system == "f2fs"sv) {
-        made = run({"mkfs.f2fs", "-q", "-f", "-U", uuid, target}, {.show = true});
-    } else {
+    if (zfs) {
         if (auto pool = make_pool(prepared); !pool) {
             return pool;
         }
-        made.status = 0;
-    }
-    if (!made.ok()) {
+    } else if (!make_file_system(settings.root_file_system, target, uuid)) {
         return failed_at(fmt::format("`mkfs.{}`", settings.root_file_system));
     }
     reread(target == root_dev ? root_dev : target);
@@ -225,6 +175,25 @@ auto format(const Prepared& prepared) noexcept -> std::expected<void, std::strin
         if (!run({"cryptsetup", "close", std::string{kMapper}}, {.show = true}).ok()) {
             return failed_at("`cryptsetup close`");
         }
+    }
+
+    for (std::size_t i = 0; i < settings.partitions_to_format.size(); ++i) {
+        const auto& entry  = settings.partitions_to_format[i];
+        const auto& device = prepared.target.also_formatted[i].device;
+        if (!run({"wipefs", "-aq", device}, {.show = true}).ok()) {
+            return failed_at(fmt::format("`wipefs` on \"{}\"", device));
+        }
+        // the swap area is made anew at each start, and nothing else may be found there
+        if (entry.file_system == "encrypted-swap"sv) {
+            reread(device);
+            continue;
+        }
+        const auto own_uuid = new_uuid();
+        if (!make_file_system(entry.file_system, device, own_uuid, entry.label)) {
+            return failed_at(fmt::format("{} on \"{}\"", entry.file_system, device));
+        }
+        reread(device);
+        lasting_name("by-uuid", own_uuid, device);
     }
     return {};
 }

@@ -5,6 +5,7 @@
 #include "headless/files.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
+#include "headless/ssh_keys.hpp"
 #include "headless/stock.hpp"
 
 #include <sys/stat.h>     // for stat, S_ISBLK
@@ -15,7 +16,7 @@
 #include <algorithm>   // for all_of, search, sort
 #include <cctype>      // for tolower
 #include <cstdlib>     // for mkdtemp
-#include <filesystem>  // for canonical, exists, is_directory, remove_all
+#include <filesystem>  // for canonical, directory_iterator, exists, is_directory, remove_all
 #include <fstream>     // for ifstream
 #include <iterator>    // for istreambuf_iterator
 #include <sstream>     // for istringstream
@@ -95,6 +96,46 @@ auto system_in(const std::string& mounted) noexcept -> std::string {
         }
     }
     return {};
+}
+
+// Why a partition cannot be formatted now, empty when it can.
+auto in_use(const std::string& device) noexcept -> std::string {
+    if (run({"findmnt", "-rn", "-S", device}, {.quiet = true}).ok()) {
+        return fmt::format("\"{}\" is mounted: unmount it first", device);
+    }
+    for (const auto line : lines_of(read_file("/proc/swaps"))) {
+        if (line.starts_with(device + " ") || line.starts_with(device + "\t")) {
+            return fmt::format("\"{}\" is in use as swap", device);
+        }
+    }
+    // an open encrypted partition, a part of a RAID or of a volume group
+    std::error_code failed{};
+    for (const auto& holder : fs::directory_iterator{fmt::format("/sys/class/block/{}/holders", device.substr(device.rfind('/') + 1)), failed}) {
+        return fmt::format("\"{}\" is in use by \"{}\"", device, holder.path().filename().string());
+    }
+    return {};
+}
+
+// What a partition holds now, for whoever confirms: `directory` is free to mount it at.
+auto held_by(const std::string& device, const std::string& directory) noexcept -> std::string {
+    const auto type = asked({"blkid", "-p", "-s", "TYPE", "-o", "value", device});
+    if (type.empty()) {
+        return "no file system"s;
+    }
+    std::error_code failed{};
+    fs::create_directory(directory, failed);
+    auto holds = type;
+    if (run({"mount", "-o", "ro", device, directory}, {.quiet = true}).ok()) {
+        if (const auto system = system_in(directory); !system.empty()) {
+            holds += ", " + system;
+        }
+        if (struct statvfs room{}; ::statvfs(directory.c_str(), &room) == 0) {
+            const auto used = (room.f_blocks - room.f_bfree) * room.f_frsize;
+            holds += used >> 30U != 0 ? fmt::format(", {:.1f} GiB used", static_cast<double>(used) / (1U << 30U)) : fmt::format(", {} MiB used", used >> 20U);
+        }
+        static_cast<void>(run({"umount", directory}));
+    }
+    return holds;
 }
 
 // The SSH host keys: the keys themselves, and on the other lines files that hold keys, named from where the
@@ -223,13 +264,22 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
     if (asked({"lsblk", "-dno", "PARTTYPE", target.esp_dev}) != kEspType) {
         return wrong(fmt::format("\"{}\" is not an EFI system partition (by its type in the partition table)", target.esp_dev));
     }
-    if (run({"findmnt", "-rn", "-S", target.root_dev}, {.quiet = true}).ok()) {
-        return wrong(fmt::format("\"{}\" is mounted: unmount it first", target.root_dev));
+    if (auto problem = in_use(target.root_dev); !problem.empty()) {
+        return wrong(std::move(problem));
     }
-    for (const auto line : lines_of(read_file("/proc/swaps"))) {
-        if (line.starts_with(target.root_dev + " ") || line.starts_with(target.root_dev + "\t")) {
-            return wrong(fmt::format("\"{}\" is in use as swap", target.root_dev));
+    for (const auto& entry : settings.partitions_to_format) {
+        auto device = partition("partitions_to_format"sv, entry.partition);
+        if (!device) {
+            return wrong(std::move(device.error()));
         }
+        if (*device == target.root_dev || *device == target.esp_dev || std::ranges::contains(target.also_formatted, *device, &AlsoFormatted::device)) {
+            return wrong(fmt::format("`partitions_to_format`: \"{}\" is named twice", *device));
+        }
+        if (auto problem = in_use(*device); !problem.empty()) {
+            return wrong(std::move(problem));
+        }
+        target.also_formatted.push_back({.device = *device, .partuuid = asked({"blkid", "-p", "-s", "PART_ENTRY_UUID", "-o", "value", *device}),
+            .size = asked({"lsblk", "-dno", "SIZE", *device})});
     }
 
     if (zfs) {
@@ -247,7 +297,6 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
     }
 
     // another system's boot menu may name the file system by its UUID, so the new one keeps it
-    const auto old_type = asked({"blkid", "-p", "-s", "TYPE", "-o", "value", target.root_dev});
     if (settings.root_uuid.empty() && !zfs) {
         settings.root_uuid = asked({"blkid", "-p", "-s", "UUID", "-o", "value", target.root_dev});
         if (!is_uuid(settings.root_uuid)) {
@@ -262,15 +311,9 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
         return wrong("could not make a directory under \"/run\": is this run as root?"s);
     }
 
-    // what the partition holds now, for whoever confirms
-    target.holds = old_type.empty() ? "no file system"s : old_type;
-    const auto old = work.path() + "/old";
-    fs::create_directory(old, failed);
-    if (!old_type.empty() && run({"mount", "-o", "ro", target.root_dev, old}, {.quiet = true}).ok()) {
-        if (const auto system = system_in(old); !system.empty()) {
-            target.holds += ", " + system;
-        }
-        static_cast<void>(run({"umount", old}));
+    target.holds = held_by(target.root_dev, work.path() + "/old");
+    for (auto& formatted : target.also_formatted) {
+        formatted.holds = held_by(formatted.device, work.path() + "/old");
     }
 
     auto keys = ssh_keys_of(settings);
@@ -278,6 +321,14 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
         return wrong(std::move(keys.error()));
     }
     target.ssh_keys = std::move(*keys);
+    auto authorized = authorized_keys(settings.ssh_authorized_keys, settings.ssh_authorized_keys_directory);
+    if (!authorized) {
+        return wrong(std::move(authorized.error()));
+    }
+    target.authorized_keys = std::move(*authorized);
+    if (settings.copy_network_connections) {
+        target.connections = saved_connections(settings.user_name);
+    }
 
     // Where each boot loader goes in the EFI system partition, and what else it owns there. Only GRUB reads the
     // kernels from the root partition; the others keep them in the EFI system partition, which then has to hold
@@ -353,7 +404,8 @@ auto mount_esp(const std::string& device, const std::string& directory) noexcept
 }
 
 auto on_this_computer(const Settings& settings) noexcept -> bool {
-    return partition("root"sv, settings.root).has_value() && partition("esp"sv, settings.esp).has_value();
+    return partition("root"sv, settings.root).has_value() && partition("esp"sv, settings.esp).has_value()
+        && std::ranges::all_of(settings.partitions_to_format, [](const PartitionToFormat& entry) { return partition("partitions_to_format"sv, entry.partition).has_value(); });
 }
 
 auto system_named(const Settings& settings) noexcept -> std::string {
@@ -384,6 +436,19 @@ void show_scripts(const Settings& settings) noexcept {
 void show_plan(const Settings& settings, const Target& target) noexcept {
     msg2(fmt::format("format and install onto: {} ({}, now: {})", target.root_dev, target.size, target.holds));
     msg2(fmt::format("as: {}{}", settings.root_file_system, settings.encrypt_root ? ", encrypted" : ""));
+    std::string others{};
+    for (std::size_t i = 0; i < settings.partitions_to_format.size(); ++i) {
+        const auto& entry     = settings.partitions_to_format[i];
+        const auto& formatted = target.also_formatted[i];
+        msg2(fmt::format("format too: {} ({}, now: {})", formatted.device, formatted.size, formatted.holds));
+        msg2(entry.file_system == "encrypted-swap"sv ? "as: swap, encrypted with a new key at each start"s
+                : entry.is_swap()                    ? "as: swap"s
+                                                     : fmt::format("as: {}, for \"{}\"{}", entry.file_system, entry.mount, settings.encrypt_root ? ", not encrypted" : ""));
+        const auto disk = "/dev/" + asked({"lsblk", "-dno", "PKNAME", formatted.device});
+        if (disk != target.disk_dev && !others.contains(fmt::format("\"{}\"", disk))) {
+            others += fmt::format(" and on \"{}\"", disk);
+        }
+    }
     msg2(fmt::format("boot loader ({}) into: {} (EFI system partition){}{}", settings.boot_loader, target.esp_dev,
         target.kernel_space != 0 ? ", with the kernels" : "",
         target.fallback.empty() ? "" : ", and as \"EFI/Boot/bootx64.efi\""));
@@ -406,9 +471,28 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
         entry_plan = fmt::format("Boot{} is there already, the boot order stays", target.entry);
     }
     msg2(fmt::format("boot entry of the firmware: {}", entry_plan));
-    msg2(fmt::format("left as it is: everything else on \"{}\"", target.disk_dev));
+    if (settings.list_other_systems) {
+        msg2("the boot menu also lists the other systems of this computer");
+    }
+    msg2(fmt::format("left as it is: everything else on \"{}\"{}", target.disk_dev, others));
 
     msg2(fmt::format("the system: {}", system_named(settings)));
+    if (!settings.package_lists.empty()) {
+        msg2(fmt::format("its packages by: {}", settings.package_lists));
+    }
+    if (!settings.install_drivers) {
+        msg2("drivers for this computer's hardware: none are added");
+    }
+    if (settings.user_without_password) {
+        msg2(fmt::format("\"{}\" has no password: nothing asks for one, \"sudo\" neither", settings.user_name));
+    }
+    if (settings.copy_network_connections) {
+        std::string names{};
+        for (const auto& connection : target.connections) {
+            names += fmt::format("{}\"{}\"", names.empty() ? "" : ", ", connection.name);
+        }
+        msg2(fmt::format("network connections taken along: {}", names.empty() ? "none, NetworkManager has none saved on this system" : names));
+    }
     const auto& firewall = settings.firewall;
     if (firewall.program == "none"sv) {
         msg2("firewall: none");
@@ -430,6 +514,10 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     }
     if (!target.ssh_keys.empty()) {
         msg2(fmt::format("SSH host keys: the {} given", count(target.ssh_keys, "-----BEGIN "sv)));
+    }
+    if (!target.authorized_keys.empty()) {
+        msg2(fmt::format("SSH server: started with the computer, \"{}\" may log in with {} public {}", settings.user_name, count(target.authorized_keys, "\n"sv),
+            count(target.authorized_keys, "\n"sv) == 1 ? "key" : "keys"));
     }
     show_scripts(settings);
 }

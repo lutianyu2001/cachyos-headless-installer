@@ -30,10 +30,12 @@ What is missing of these four is asked for as the install starts, and so are the
 - [File System and Encryption](#file-system-and-encryption)
 - [Firewall](#firewall)
 - [Packages](#packages)
-- [SSH Host Keys](#ssh-host-keys)
+- [Network Connections](#network-connections)
+- [SSH](#ssh)
 - [Kernel Parameters and Other File Systems](#kernel-parameters-and-other-file-systems)
 - [System Log](#system-log)
 - [Kernel Crash Logs](#kernel-crash-logs)
+- [Scripts](#scripts)
 - [Several Settings Files](#several-settings-files)
 
 ## Partitions
@@ -51,6 +53,35 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID
 
 Both have to be on one disk. A device such as `/dev/nvme0n1p5` does too.
 
+### More Partitions
+
+Format other partitions too, for a directory of the new system or as swap. They have to exist already, and may be on
+another disk. **Everything on them is lost.**
+
+```toml
+[[partitions_to_format]]
+partition = "PARTUUID=<PARTUUID>"
+file_system = "ext4"
+mount = "/home"
+
+[[partitions_to_format]]
+partition = "PARTUUID=<PARTUUID>"
+file_system = "swap"
+```
+
+They go below all other settings, beside the [scripts](#scripts).
+
+| Key | Value |
+|-|-|
+| `partition` | the partition, written as `root` is |
+| `file_system` | `btrfs`, `xfs`, `ext4`, `f2fs`, `swap` or `encrypted-swap` |
+| `mount` | the directory it is for; none with swap. Not `/boot`, `/etc`, `/usr` or another one the system starts from |
+| `label` | the file system's label; not with `encrypted-swap` |
+| `mount_options` | what it is mounted with, joined by commas |
+
+The computer cannot hibernate to `encrypted-swap`. `encrypt_root` encrypts none of these partitions. One whose files
+are kept goes into [`fstab`](#kernel-parameters-and-other-file-systems) instead.
+
 ## User
 
 ```toml
@@ -67,8 +98,10 @@ user_shell = "/usr/bin/zsh"
 | `full_name` | the name on the login screen | none |
 | `password_hash` | the user's password, hashed | asked for |
 | `root_password_hash` | root's password, hashed | the user's |
+| `user_without_password` | `true`: the user has no password, and nothing asks for one, `sudo` neither | `false` |
 | `autologin` | `true`: logged in without a password, to the first desktop; not when that is `cosmic` or `none` | `false` |
 | `user_shell` | `/bin/bash`, `/usr/bin/zsh` or `/usr/bin/fish` | `/bin/bash` |
+| `user_groups` | the groups the user is in. Without `wheel`, no `sudo` | `wheel`, `rfkill`, `sys`, `users`, `lp`, `video`, `network`, `storage`, `audio` |
 
 ## Language, Keyboard and Time
 
@@ -88,7 +121,32 @@ timezone = "America/New_York"
 | `numbers_dates_locale` | the same as `locale` |
 | `keymap` | `us` |
 | `keymap_variant` | the layout as it is |
+| `second_keymap`, `second_keymap_variant` | no second layout |
+| `keymap_switch` | `alt_shift_toggle` |
+| `keyboard_model` | not set |
 | `timezone` | `UTC` |
+| `hardware_clock` | `utc` |
+
+Two layouts, with Caps Lock to change between them:
+
+```toml
+keymap = "us"
+second_keymap = "ru"
+keymap_switch = "caps_toggle"
+```
+
+A session starts with the first. A layout without Latin letters that is the only one gets `us` before it.
+
+The names of layouts, variants, models and switches, the last written without `grp:`:
+
+```sh
+localectl list-x11-keymap-layouts
+localectl list-x11-keymap-variants <LAYOUT>
+localectl list-x11-keymap-models
+localectl list-x11-keymap-options | grep '^grp:'
+```
+
+On a computer that also starts Windows, set `hardware_clock = "local"`, or the two change each other's time.
 
 ## Kernels and Desktop
 
@@ -132,6 +190,9 @@ boot_entry = "last"
 | `first` | the computer starts CachyOS |
 | `none` | the firmware gets no entry: CachyOS is started from another system's boot menu |
 
+`list_other_systems = true` lists the other systems of this computer in GRUB's menu: Windows, and a Linux whose root is
+neither encrypted nor in a subvolume of btrfs.
+
 With a desktop, the boot menu also offers CachyOS's recovery image, which restores snapshots of btrfs. It takes about
 80 MiB of the EFI system partition; `excluded_packages = ["cachyos-recovery"]` leaves it out. A later update of that
 package adds a boot entry for the image, last in the boot order.
@@ -149,6 +210,20 @@ encrypt_root = true
 - `encryption_passphrase`: asked for when left out. At least 8 characters with `zfs`.
 - `root_uuid`: the new file system's UUID. Left out, the partition keeps the one it has, and other systems' boot menus
   that name it go on working. Not with `zfs`.
+- `root_mount_options`: what the root file system is mounted with. Not with `zfs`.
+
+Subvolumes of btrfs other than CachyOS's:
+
+```toml
+root_mount_options = "noatime,compress=zstd:3"
+btrfs_subvolumes = [
+  { name = "@", mount = "/" },
+  { name = "@home", mount = "/home" },
+  { name = "@log", mount = "/var/log" },
+]
+```
+
+The one for `/` is always `@`. Its snapshots leave out what the other subvolumes hold.
 
 ## Firewall
 
@@ -283,10 +358,38 @@ excluded_packages = ["cachyos-fish-config"]
   as `Printing-Support`, `Support for HP Printer/Scanner` or `Accessibility Tools`.
 - `additional_packages`: more packages from CachyOS's repositories.
 - `excluded_packages`: packages that would be installed and are left out.
+- `install_drivers`: `false` adds no drivers for this computer's hardware, such as NVIDIA's.
+- `update_reminders`: `false` leaves out `cachy-update`, which tells of updates.
+- `package_lists`: lists of packages and services in place of CachyOS's
+  [`net-profiles.toml`](https://github.com/CachyOS/New-Cli-Installer/blob/master/net-profiles.toml), in the same form:
+  an address, or a file named from where the settings file is.
 
-`ufw` and `firewalld` go in neither list: `firewall` chooses between them.
+`additional_packages` and `excluded_packages` do not take `ufw` and `firewalld`: `firewall` chooses between them.
 
-## SSH Host Keys
+## Network Connections
+
+Take along the connections NetworkManager has saved on the system the install is run from, with the passwords of
+wireless networks:
+
+```toml
+copy_network_connections = true
+```
+
+## SSH
+
+### Public Keys
+
+Log in over SSH with a key:
+
+```toml
+ssh_authorized_keys = "<PUBLIC_KEY_FILE>"
+firewall_allow = ["22/tcp"]
+```
+
+The value is a file or the key itself (`ssh-ed25519 ...`); several go on a line each, between `"""`. firewalld lets SSH
+in without the rule.
+
+### Host Keys
 
 Keep the keys this computer has now, so that other computers go on recognising it. Put the private keys in a file:
 

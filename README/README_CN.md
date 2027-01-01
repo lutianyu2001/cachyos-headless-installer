@@ -51,6 +51,7 @@ sudo ./cachyos-headless-installer --check <SETTINGS>
 - 设置文件可相互扩展
 - 支持 GRUB、systemd-boot、rEFInd 或 Limine
 - 支持 btrfs、XFS、ext4、F2FS 或 ZFS，可加密也可不加密
+- `/home`、swap 等可以放在单独的分区上
 - 支持安装 CachyOS 的桌面环境（Budgie、Sway 和 UKUI 除外），也可不安装任何桌面环境；可同时安装其中几个
 - 支持 ufw 或 firewalld，可按你给出的规则配置，也可不安装防火墙
 

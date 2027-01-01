@@ -3,6 +3,7 @@
 
 #include "headless/prepare.hpp"
 #include "headless/ask.hpp"
+#include "headless/files.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
 #include "headless/scripts.hpp"
@@ -82,6 +83,17 @@ auto ask_missing(Settings& settings, const std::string& file, bool may_ask) noex
     return {};
 }
 
+// reads the file that `package_lists` names, which the install's environment does not see
+auto read_package_lists(Settings& settings) noexcept -> std::expected<void, std::string> {
+    const auto& lists = settings.package_lists;
+    if (lists.empty() || is_address(lists)) {
+        return {};
+    }
+    settings.package_lists_content = read_file(lists);
+    return settings.package_lists_content.empty() ? std::unexpected(fmt::format("`package_lists`: no such file, or nothing in it: {}", lists))
+                                                  : std::expected<void, std::string>{};
+}
+
 }  // namespace
 
 auto prepare(const std::string& settings_file, const PrepareOptions& options) noexcept
@@ -109,6 +121,9 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
         return std::unexpected(std::move(checked.error()));
     }
     if (auto read = read_scripts(settings); !read) {
+        return std::unexpected(std::move(read.error()));
+    }
+    if (auto read = read_package_lists(settings); !read) {
         return std::unexpected(std::move(read.error()));
     }
     prepared.download_only = options.download_only;
@@ -155,12 +170,14 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
     const auto no_terminal = [&](std::string_view name) {
         return std::unexpected(fmt::format("`{}` has no value in \"{}\", and there is no terminal to ask on", name, settings_file));
     };
-    if (settings.password_hash.empty()) {
+    const bool only_root = settings.user_without_password;
+    if (only_root ? settings.root_password_hash.empty() : settings.password_hash.empty()) {
         if (!can_ask()) {
-            return no_terminal("password_hash"sv);
+            return no_terminal(only_root ? "root_password_hash"sv : "password_hash"sv);
         }
         // root's too, unless root has one of its own
-        const auto whose = settings.root_password_hash.empty()
+        const auto whose = only_root ? "\"root\""s
+            : settings.root_password_hash.empty()
             ? fmt::format("\"{}\" and \"root\"", settings.user_name)
             : fmt::format("\"{}\"", settings.user_name);
         auto password = ask_secret(fmt::format("Password for {}", whose), 1);
@@ -186,8 +203,11 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
         return prepared;
     }
     const auto& target = prepared.target;
-    if (!confirmed(fmt::format("\"{}\" ({}, now: {}) will be formatted: everything on it is lost.", target.root_dev,
-            target.size, target.holds))) {
+    auto formatted = fmt::format("\"{}\" ({}, now: {})", target.root_dev, target.size, target.holds);
+    for (const auto& also : target.also_formatted) {
+        formatted += fmt::format(" and \"{}\" ({}, now: {})", also.device, also.size, also.holds);
+    }
+    if (!confirmed(fmt::format("{} will be formatted: everything on {} is lost.", formatted, target.also_formatted.empty() ? "it" : "them"))) {
         return declined();
     }
     return prepared;

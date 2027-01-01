@@ -4,20 +4,23 @@
 
 # Makes a disk image for trying cachyos-headless-installer: an EFI system partition with this computer's boot
 # files, a partition to install onto, which holds a stand-in for an old system, and a stand-in for another system
-# whose home directory and swap file the install keeps. It also makes SSH host keys for the install: one in
-# <DIR>/test.toml itself, two in the file <DIR>/host-keys, the first one's fingerprint in <DIR>/host-key.
+# whose home directory and swap file the install keeps; also two other Linux systems for the boot menu to find (one in
+# a btrfs subvolume), and partitions for `partitions_to_format`: 7, 8, and one on a second disk, whose PARTUUID ends
+# in 09. It also makes SSH host keys for the install: one in <DIR>/test.toml itself, two in the file <DIR>/host-keys,
+# the first one's fingerprint in <DIR>/host-key.
 #   sudo ./make-test-disk <DIR> <INSTALLER> [<SETTING>=<VALUE>...]
 #   sudo <INSTALLER> --yes <DIR>/test.toml
 #   sudo ./make-test-disk --remove <DIR>
 # A `<SETTING>=<VALUE>` takes the place of that setting in test.toml, to try another boot loader, file system or
-# desktop: `boot_loader=limine`, `encrypt_root=true`, `desktop='["kde", "xfce"]'`.
+# desktop: `boot_loader=limine`, `encrypt_root=true`, `desktop='["kde", "xfce"]'`. With `list_other_systems=true` the
+# EFI system partition also gets a stand-in for Windows.
 # <DIR>/test.toml leaves the firmware's boot entries alone, since they are this computer's. The copy inside the
 # image, for test-live, does not, and has no password and no passphrase, so that they are asked for; <INSTALLER>,
 # the program, is copied beside it.
 set -eu
 if [ "$1" = --remove ]; then
-  for loop in $(losetup -nO NAME -j "$2/disk.img"); do losetup -d "$loop"; done
-  rm -f "$2/disk.img" "$2/test.toml" "$2/host-key" "$2/host-keys"
+  for loop in $(losetup -nO NAME -j "$2/disk.img") $(losetup -nO NAME -j "$2/disk-2.img"); do losetup -d "$loop"; done
+  rm -f "$2/disk.img" "$2/disk-2.img" "$2/test.toml" "$2/host-key" "$2/host-keys"
   # what was put there for boot-test-disk, and what it and test-live wrote
   rm -f "$2/firewall-probes" "$2/unlock.ppm" "$2/login.ppm" "$2/desktop.ppm" "$2/serial.log" "$2/live.log"
   exit 0
@@ -26,8 +29,8 @@ dir=$1
 installer=$2
 shift 2
 mkdir -p "$dir"
-rm -f "$dir/disk.img"
-truncate -s 110G "$dir/disk.img"
+rm -f "$dir/disk.img" "$dir/disk-2.img"
+truncate -s 125G "$dir/disk.img"
 sfdisk -q "$dir/disk.img" <<'TABLE'
 label: gpt
 first-lba: 34
@@ -36,7 +39,15 @@ first-lba: 34
 4 : start=2363392, size=16777216, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=11111111-1111-4111-8111-111111111104
 5 : start=19140608, size=209715200, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=11111111-1111-4111-8111-111111111105, name="root"
 6 : start=2131968, size=231424, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=11111111-1111-4111-8111-111111111106
+7 : start=228855808, size=16777216, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=11111111-1111-4111-8111-111111111107
+8 : start=245633024, size=4194304, type=0657FD6D-A4AB-43C4-84E5-0933C84B4F4F, uuid=11111111-1111-4111-8111-111111111108
 TABLE
+truncate -s 3G "$dir/disk-2.img"
+sfdisk -q "$dir/disk-2.img" <<'TABLE'
+label: gpt
+1 : type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=11111111-1111-4111-8111-111111111109
+TABLE
+losetup -fP "$dir/disk-2.img"
 loop=$(losetup -fP --show "$dir/disk.img")
 udevadm settle
 mkfs.vfat -F32 -i 1111AAAA "${loop}p1" > /dev/null
@@ -44,9 +55,26 @@ mkfs.btrfs -q -U 22222222-2222-4222-8222-222222222204 "${loop}p4"
 mkfs.btrfs -q -U 22222222-2222-4222-8222-222222222205 "${loop}p5"
 mkfs.ext4 -q "${loop}p6"
 
+mkfs.ext4 -q "${loop}p7"
+mkswap -q "${loop}p8"
+
+# what os-prober and GRUB know a Linux by, below the directory $1, named $2
+stand_in() {
+  mkdir -p "$1/etc" "$1/usr/lib" "$1/boot/grub"
+  printf 'NAME="%s"\nPRETTY_NAME="%s"\n' "$2" "$2" > "$1/etc/os-release"
+  touch "$1/usr/lib/ld-linux-x86-64.so.2" "$1/boot/vmlinuz-1-test" "$1/boot/initrd.img-1-test"
+  printf 'menuentry "%s" {\n  linux /boot/vmlinuz-1-test root=/dev/sda1\n  initrd /boot/initrd.img-1-test\n}\n' "$2" > "$1/boot/grub/grub.cfg"
+}
 mnt=$(mktemp -d)
+mount "${loop}p6" "$mnt"
+stand_in "$mnt" "Other Linux"
+umount "$mnt"
 mount "${loop}p1" "$mnt"
 cp -r /boot/efi/EFI "$mnt/"
+case " $* " in *" list_other_systems=true "*)
+  mkdir -p "$mnt/EFI/Microsoft/Boot"
+  touch "$mnt/EFI/Microsoft/Boot/bootmgfw.efi" "$mnt/EFI/Microsoft/Boot/BCD" ;;
+esac
 umount "$mnt"
 mount "${loop}p5" "$mnt"
 btrfs -q subvolume create "$mnt/@"
@@ -59,6 +87,7 @@ ssh-keygen -lf "$keys/ed25519.pub" | cut -d ' ' -f 2 > "$dir/host-key"
 (umask 077; cat "$keys/rsa" "$keys/ecdsa" > "$dir/host-keys")
 mount "${loop}p4" "$mnt"
 for name in @ @home @swap; do btrfs -q subvolume create "$mnt/$name"; done
+stand_in "$mnt/@" "Linux in a subvolume"
 btrfs filesystem mkswapfile --size 256m "$mnt/@swap/swapfile" > /dev/null
 mkdir -p "$mnt/@home/tester"
 echo "Ubuntu's home" > "$mnt/@home/tester/marker"

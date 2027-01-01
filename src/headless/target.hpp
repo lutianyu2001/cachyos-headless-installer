@@ -3,9 +3,10 @@
 
 #pragma once
 
-// What the install will touch on this computer: the two partitions, the boot loader's place in the EFI system
+// What the install will touch on this computer: the partitions, the boot loader's place in the EFI system
 // partition and the firmware's boot entry. Looking at it changes nothing.
 
+#include "headless/network.hpp"
 #include "headless/settings.hpp"
 
 #include <expected>     // for expected
@@ -19,6 +20,15 @@ namespace headless {
 inline constexpr std::string_view kPool{"zpcachyos"};
 inline constexpr std::string_view kMapper{"cryptroot"};
 
+// a partition of `partitions_to_format`, in the same order
+struct AlsoFormatted {
+    std::string device{};
+    std::string partuuid{};
+    // as `size` and `holds` of the root partition
+    std::string size{};
+    std::string holds{};
+};
+
 struct Target {
     std::string root_dev{};
     std::string esp_dev{};
@@ -26,6 +36,7 @@ struct Target {
     // the root partition's size as lsblk prints it, and what it holds now, for whoever confirms
     std::string size{};
     std::string holds{};
+    std::vector<AlsoFormatted> also_formatted{};
     // The UUID the new file system gets: the one the partition's file system has now, so that another system's
     // boot menu that names it goes on working. Empty with ZFS.
     std::string root_uuid{};
@@ -45,6 +56,10 @@ struct Target {
     std::string stale{};
     // the SSH host keys to install, the private keys one after another
     std::string ssh_keys{};
+    // the public keys that may log in as the user, a line each
+    std::string authorized_keys{};
+    // what `copy_network_connections` takes along
+    std::vector<Connection> connections{};
 };
 
 /// Finds and checks the partitions and whatever else the install needs of this computer. Fills in
@@ -64,7 +79,7 @@ void show_plan(const Settings& settings, const Target& target) noexcept;
 /// Shows the scripts of the settings, in the order they run.
 void show_scripts(const Settings& settings) noexcept;
 
-/// Whether both partitions the settings name are on this computer.
+/// Whether the partitions the settings name are on this computer.
 [[nodiscard]] auto on_this_computer(const Settings& settings) noexcept -> bool;
 
 /// What is installed, in one line.

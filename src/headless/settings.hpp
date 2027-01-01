@@ -28,6 +28,25 @@ struct Script {
     std::string content{};
 };
 
+/// A partition besides the root partition that is formatted too: for a directory of the new system, or as swap.
+struct PartitionToFormat {
+    std::string partition{};
+    // the directory it is mounted at, none for swap
+    std::string mount{};
+    // `btrfs`, `xfs`, `ext4`, `f2fs`, `swap` or `encrypted-swap`
+    std::string file_system{};
+    std::string label{};
+    std::string mount_options{};
+
+    [[nodiscard]] auto is_swap() const noexcept -> bool { return file_system.ends_with("swap"); }
+};
+
+/// A subvolume of a btrfs root file system, and the directory it is mounted at.
+struct Subvolume {
+    std::string name{};
+    std::string mount{};
+};
+
 struct Settings {
     // the partition that is formatted and installed onto, and the EFI system partition
     std::string root{};
@@ -38,22 +57,34 @@ struct Settings {
     std::string full_name{};
     std::string password_hash{};
     std::string root_password_hash{};
+    bool user_without_password{false};
     bool autologin{false};
     std::string user_shell{"/bin/bash"};
+    std::vector<std::string> user_groups{"wheel", "rfkill", "sys", "users", "lp", "video", "network", "storage", "audio"};
     std::string locale{"en_US.UTF-8"};
     std::string numbers_dates_locale{};
     std::string keymap{"us"};
     std::string keymap_variant{};
+    std::string second_keymap{};
+    std::string second_keymap_variant{};
+    std::string keymap_switch{"alt_shift_toggle"};
+    std::string keyboard_model{};
     std::string timezone{"UTC"};
+    std::string hardware_clock{"utc"};
     std::vector<std::string> kernels{"linux-cachyos"};
     // what `desktop` names; the first is the one the login screen starts with
     std::vector<std::string> desktops{"kde"};
 
     std::string boot_loader{"grub"};
     std::string root_file_system{"btrfs"};
+    std::string root_mount_options{};
+    // empty: CachyOS's own (`subvolumes_of`)
+    std::vector<Subvolume> btrfs_subvolumes{};
     bool encrypt_root{false};
     std::string encryption_passphrase{};
     std::string boot_entry{"last"};
+    bool list_other_systems{false};
+    std::vector<PartitionToFormat> partitions_to_format{};
 
     // `firewall`, `firewall_incoming`, `firewall_allow` and `firewall_deny`
     Firewall firewall{};
@@ -61,6 +92,14 @@ struct Settings {
     std::vector<std::string> additional_package_groups{};
     std::vector<std::string> additional_packages{};
     std::vector<std::string> excluded_packages{};
+    // an address on the internet, or a file with its whole path
+    std::string package_lists{};
+    // what is in the file, once it was read
+    std::string package_lists_content{};
+    bool install_drivers{true};
+    bool update_reminders{true};
+    bool copy_network_connections{false};
+    std::string ssh_authorized_keys{};
     std::string ssh_host_keys{};
     std::string root_uuid{};
     std::string kernel_parameters{};
@@ -69,8 +108,9 @@ struct Settings {
     std::string fstab{};
     std::vector<Script> scripts{};
 
-    // The directory of the file that sets `ssh_host_keys`: files it names are looked up from there.
+    // The directory of the file that sets each of the two: files it names are looked up from there.
     std::string ssh_host_keys_directory{};
+    std::string ssh_authorized_keys_directory{};
     // The files the settings were read from: the one given, then those it extends, a file's values coming before
     // those of every file after it.
     std::vector<std::string> files{};
@@ -94,6 +134,16 @@ struct Settings {
 
 /// What is added to the kernel's command line: `kernel_parameters`, and what other settings need there.
 [[nodiscard]] auto kernel_command_line(const Settings& settings) noexcept -> std::string;
+
+/// The subvolumes of the root file system, a directory before those in it; none where it is not btrfs. CachyOS's own
+/// leave out those for what one of `partitions_to_format` holds.
+[[nodiscard]] auto subvolumes_of(const Settings& settings) noexcept -> std::vector<Subvolume>;
+
+/// Whether `path` is `directory` or something in it.
+[[nodiscard]] auto is_within(std::string_view path, std::string_view directory) noexcept -> bool;
+
+/// Whether `package_lists` is an address on the internet.
+[[nodiscard]] auto is_address(std::string_view lists) noexcept -> bool;
 
 /// The shortest passphrase the root file system's encryption takes.
 [[nodiscard]] auto shortest_passphrase(const Settings& settings) noexcept -> std::size_t;

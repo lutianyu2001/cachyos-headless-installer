@@ -248,14 +248,14 @@ TEST_CASE("scripts are read")
     }
     SECTION("what is wrong with one is said")
     {
-        CHECK(problem("scripts = \"a.sh\"\n").contains("line 1: each script is written under `[[scripts]]`"));
-        CHECK(problem("scripts = [\"a.sh\"]\n").contains("each script is written under `[[scripts]]`"));
+        CHECK(problem("scripts = \"a.sh\"\n").contains("line 1: each entry of `scripts` is written under `[[scripts]]`"));
+        CHECK(problem("scripts = [\"a.sh\"]\n").contains("each entry of `scripts` is written under `[[scripts]]`"));
         CHECK(problem("[[scripts]]\nwhen = \"later\"\nrun = \"a.sh\"\n").contains("`when` of a script: `download`, `packages` or `end`"));
         CHECK(problem("[[scripts]]\nrun = \"a.sh\"\n").contains("`when` of a script"));
         CHECK(problem("[[scripts]]\nwhen = \"end\"\n").contains("a script has no `run`"));
         CHECK(problem("[[scripts]]\nwhen = \"end\"\nrun = true\n").contains("line 3: `run` takes a string in quotes"));
         // a setting written after it belongs to it in TOML
-        CHECK(problem("[[scripts]]\nwhen = \"end\"\nrun = \"a.sh\"\ndesktop = \"kde\"\n").contains("line 4: a script has `when` and `run`, not \"desktop\"; other settings go above"));
+        CHECK(problem("[[scripts]]\nwhen = \"end\"\nrun = \"a.sh\"\ndesktop = \"kde\"\n").contains("line 4: an entry of `scripts` has `when` or `run`, not \"desktop\"; other settings go above"));
     }
 }
 
@@ -415,4 +415,133 @@ TEST_CASE("settings are checked")
         CHECK_FALSE(headless::is_uuid("0a1b2c3d000140008000000000000001"));
         CHECK_FALSE(headless::is_uuid(""));
     }
+}
+
+TEST_CASE("lists of tables are read")
+{
+    SECTION("partitions to format and subvolumes")
+    {
+        const File file{std::string{kSmallest} + R"(
+btrfs_subvolumes = [{ name = "@", mount = "/" }, { name = "@home", mount = "/home" }]
+[[partitions_to_format]]
+partition = "/dev/vda3"
+file_system = "ext4"
+mount = "/srv"
+label = "data"
+mount_options = "noatime"
+[[partitions_to_format]]
+partition = "/dev/vda4"
+file_system = "encrypted-swap"
+)"};
+        const auto settings = headless::load_settings(file.path());
+        REQUIRE(settings.has_value());
+        CHECK(headless::check_settings(*settings).has_value());
+        REQUIRE(settings->partitions_to_format.size() == 2);
+        const auto& first = settings->partitions_to_format[0];
+        CHECK(first.partition == "/dev/vda3");
+        CHECK(first.file_system == "ext4");
+        CHECK(first.mount == "/srv");
+        CHECK(first.label == "data");
+        CHECK(first.mount_options == "noatime");
+        CHECK_FALSE(first.is_swap());
+        CHECK(settings->partitions_to_format[1].is_swap());
+        REQUIRE(settings->btrfs_subvolumes.size() == 2);
+        CHECK(settings->btrfs_subvolumes[1].name == "@home");
+        CHECK(settings->btrfs_subvolumes[1].mount == "/home");
+    }
+    SECTION("an unknown key, or a value of another kind")
+    {
+        for (const auto entry : {"[[partitions_to_format]]\nmuont = \"/srv\"\n"sv, "[[partitions_to_format]]\nmount = 3\n"sv,
+                 "partitions_to_format = \"/dev/vda3\"\n"sv, "btrfs_subvolumes = [\"@\"]\n"sv}) {
+            const File file{std::string{kSmallest} + std::string{entry}};
+            CHECK_FALSE(headless::load_settings(file.path()).has_value());
+        }
+    }
+}
+
+TEST_CASE("partitions to format are checked")
+{
+    const auto entry = [](std::string_view rest) { return checked(fmt::format("[[partitions_to_format]]\npartition = \"/dev/vda3\"\n{}\n", rest)); };
+    CHECK(entry("file_system = \"xfs\"\nmount = \"/home\"").empty());
+    CHECK(entry("file_system = \"swap\"\nlabel = \"swap\"").empty());
+    CHECK(entry("file_system = \"ntfs\"\nmount = \"/home\"").contains("`file_system` is"));
+    CHECK(entry("file_system = \"xfs\"").contains("is missing"));
+    CHECK(entry("file_system = \"swap\"\nmount = \"/home\"").contains("swap has no `mount`"));
+    CHECK(entry("file_system = \"encrypted-swap\"\nlabel = \"swap\"").contains("no `label`"));
+    CHECK(entry("file_system = \"xfs\"\nmount = \"/home\"\nlabel = \"longer-than-12\"").contains("at most 12"));
+    CHECK(entry("file_system = \"xfs\"\nmount = \"/home\"\nmount_options = \"noatime, nodev\"").contains("`mount_options`"));
+    for (const auto mount : {"/"sv, "/boot"sv, "/boot/efi"sv, "/usr"sv, "/etc/x"sv, "home"sv, "/home/"sv, "/a/../etc"sv}) {
+        CHECK_FALSE(entry(fmt::format("file_system = \"xfs\"\nmount = \"{}\"", mount)).empty());
+    }
+    // the root partition, and a directory `fstab` mounts already
+    CHECK(checked("[[partitions_to_format]]\npartition = \"/dev/vda1\"\nfile_system = \"swap\"\n").contains("a second time"));
+    CHECK(checked("fstab = \"UUID=1 /home ext4 defaults 0 2\"\n[[partitions_to_format]]\npartition = \"/dev/vda3\"\nfile_system = \"xfs\"\nmount = \"/home\"\n")
+              .contains("already"));
+}
+
+TEST_CASE("the subvolumes of the root file system")
+{
+    const auto of = [](std::string_view more) {
+        const File file{std::string{kSmallest} + std::string{more}};
+        const auto settings = headless::load_settings(file.path());
+        REQUIRE(settings.has_value());
+        std::string text{};
+        for (const auto& [name, mount] : headless::subvolumes_of(*settings)) {
+            text += fmt::format("{}:{} ", name, mount);
+        }
+        return text;
+    };
+    CHECK(of("").starts_with("@:/ @home:/home @root:/root @srv:/srv @cache:/var/cache @log:/var/log @tmp:/var/tmp "));
+    CHECK(of("root_file_system = \"ext4\"").empty());
+    // what a partition of its own holds has no subvolume
+    CHECK(of("[[partitions_to_format]]\npartition = \"/dev/vda3\"\nfile_system = \"xfs\"\nmount = \"/var\"\n") == "@:/ @home:/home @root:/root @srv:/srv ");
+    CHECK(of("btrfs_subvolumes = [{ name = \"@home\", mount = \"/home\" }, { name = \"@\", mount = \"/\" }]") == "@:/ @home:/home ");
+
+    CHECK(checked("btrfs_subvolumes = [{ name = \"@home\", mount = \"/home\" }]").contains("is missing"));
+    CHECK(checked("btrfs_subvolumes = [{ name = \"root\", mount = \"/\" }]").contains("is named \"@\""));
+    CHECK(checked("root_file_system = \"xfs\"\nbtrfs_subvolumes = [{ name = \"@\", mount = \"/\" }]").contains("only with"));
+    CHECK(checked("btrfs_subvolumes = [{ name = \"@\", mount = \"/\" }, { name = \"@a\", mount = \"/a\" }, { name = \"@a\", mount = \"/b\" }]").contains("named twice"));
+}
+
+TEST_CASE("the other settings of the new system are checked")
+{
+    CHECK(checked("keymap = \"ru\"\nsecond_keymap = \"us\"\nkeymap_switch = \"caps_toggle\"").empty());
+    CHECK(checked("second_keymap = \"us\"").contains("another layout"));
+    CHECK(checked("second_keymap_variant = \"dvorak\"").contains("`second_keymap_variant`"));
+    CHECK(checked("hardware_clock = \"local\"").empty());
+    CHECK(checked("hardware_clock = \"localtime\"").contains("`hardware_clock`"));
+    CHECK(checked("user_groups = [\"users\", \"docker\"]").empty());
+    CHECK(checked("user_groups = [\"no group\"]").contains("`user_groups`"));
+    CHECK(checked("user_without_password = true").empty());
+    CHECK(checked("user_without_password = true\npassword_hash = \"$6$a$b\"").contains("`user_without_password`"));
+    CHECK(checked("boot_loader = \"grub\"\nlist_other_systems = true").empty());
+    CHECK(checked("boot_loader = \"limine\"\nlist_other_systems = true").contains("`list_other_systems`"));
+    CHECK(checked("root_mount_options = \"noatime,compress=zstd:3\"").empty());
+    CHECK(checked("root_mount_options = \"subvol=@\"").contains("`btrfs_subvolumes`"));
+    CHECK(checked("root_file_system = \"zfs\"\nroot_mount_options = \"noatime\"").contains("ZFS"));
+    CHECK(checked("fstab = \"UUID=1 /home ext4 defaults 0 2\"\nssh_authorized_keys = \"id.pub\"").contains("`ssh_authorized_keys`"));
+}
+
+TEST_CASE("the kernel gets the options of a root file system it cannot change later")
+{
+    headless::Settings settings{};
+    settings.kernel_parameters  = "quiet";
+    settings.root_mount_options = "noatime";
+    CHECK(headless::kernel_command_line(settings) == "quiet");
+    settings.root_file_system = "xfs";
+    CHECK(headless::kernel_command_line(settings) == "quiet rootflags=noatime");
+}
+
+TEST_CASE("the installer's lists are an address or a file beside the settings")
+{
+    const Directory directory{};
+    const auto lists = [&](std::string_view value) {
+        const auto settings = headless::load_settings(directory.file("computers/pc.toml", fmt::format("{}package_lists = \"{}\"\n", kSmallest, value)));
+        REQUIRE(settings.has_value());
+        return settings->package_lists;
+    };
+    CHECK(lists("https://example.org/net-profiles.toml") == "https://example.org/net-profiles.toml");
+    CHECK(lists("../lists.toml").ends_with("/lists.toml"));
+    CHECK_FALSE(lists("../lists.toml").contains("computers"));
+    CHECK(lists("").empty());
 }

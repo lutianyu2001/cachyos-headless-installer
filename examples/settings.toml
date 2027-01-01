@@ -24,20 +24,36 @@ full_name = ""
 password_hash = ""
 # root's password, hashed the same way. Empty: the user's.
 root_password_hash = ""
+# `true`: the user has no password: nothing asks for one, `sudo` neither. Only with an empty `password_hash`; root's is
+# asked for when `root_password_hash` is empty.
+user_without_password = false
 # `true`: the user is logged in without a password when the computer starts (not with the desktop `cosmic` or
 # `none`)
 autologin = false
 # `/bin/bash`, `/usr/bin/zsh` or `/usr/bin/fish`
 user_shell = "/bin/bash"
+# The groups the user is in; one that does not exist is made. Without `wheel` the user may not use `sudo`.
+user_groups = ["wheel", "rfkill", "sys", "users", "lp", "video", "network", "storage", "audio"]
 locale = "en_US.UTF-8"
 # the locale for dates, numbers, money and paper, when it is another one than `locale`
 numbers_dates_locale = ""
-# the keyboard layout, such as `us`, `de` or `fr`
+# The keyboard layout, such as `us`, `de` or `fr`. One without Latin letters, such as `ru`, that is the only one gets
+# `us` before it, to be able to type a password.
 keymap = "us"
 # a variant of that layout, such as `dvorak` or `colemak` for `us`, `nodeadkeys` for `de`. Empty: the layout as it
 # is.
 keymap_variant = ""
+# a second layout and its variant; empty: none
+second_keymap = ""
+second_keymap_variant = ""
+# The keys that change between the two: `alt_shift_toggle`, `ctrl_shift_toggle`, `win_space_toggle`, `caps_toggle` or
+# another that X11 lists as `grp:<KEYS>`.
+keymap_switch = "alt_shift_toggle"
+# the keyboard's model as X11 names it, such as `pc105` or `thinkpad`, for its extra keys; empty: not set
+keyboard_model = ""
 timezone = "UTC"
+# The time the computer's hardware clock keeps: `utc`, or `local`, as Windows expects it.
+hardware_clock = "utc"
 # One or more of `linux-cachyos`, `linux-cachyos-lts`, `linux-cachyos-bore` and CachyOS's other kernels; the first
 # is the one started by default (with the boot loader `refind`: the one whose file is the newest, as rEFInd
 # chooses).
@@ -56,6 +72,15 @@ boot_loader = "grub"
 # `btrfs`, `xfs`, `ext4`, `f2fs` or `zfs`. With `btrfs` the system gets snapshots that the boot menu of GRUB,
 # rEFInd and Limine can start. `zfs` needs the ZFS kernel module on the system the install is run from.
 root_file_system = "btrfs"
+# What the root file system is mounted with, joined by commas, such as `"noatime,compress=zstd:3"`, in place of the
+# installer's own options. Not with `zfs`.
+root_mount_options = ""
+# The subvolumes of `btrfs` and where each is mounted, on one line or several. Empty: CachyOS's, which are
+#   [{ name = "@", mount = "/" }, { name = "@home", mount = "/home" }, { name = "@root", mount = "/root" },
+#    { name = "@srv", mount = "/srv" }, { name = "@cache", mount = "/var/cache" },
+#    { name = "@tmp", mount = "/var/tmp" }, { name = "@log", mount = "/var/log" }]
+# The one for "/" is always `@`.
+btrfs_subvolumes = []
 # `true`: the root partition is encrypted (LUKS2; with `zfs`, ZFS's own encryption), and the passphrase is typed
 # each time the computer starts. Not with `zfs` and `grub` together.
 encrypt_root = false
@@ -66,6 +91,8 @@ encryption_passphrase = ""
 # goes on starting what it starts now. `first`: CachyOS is started by default. `none`: the firmware's entries stay
 # as they are, and CachyOS is started from another system's boot menu.
 boot_entry = "last"
+# `true`: GRUB's menu also lists the other systems of this computer. Only with `grub`.
+list_other_systems = false
 
 # What follows is optional.
 
@@ -105,6 +132,18 @@ additional_package_groups = []
 additional_packages = []
 # packages that would be installed and are left out
 excluded_packages = []
+# The lists of packages and services the install goes by, in place of CachyOS's: an address, or a file named from
+# where this file is, in the form of CachyOS's net-profiles.toml. Empty: CachyOS's.
+package_lists = ""
+# `false`: no drivers are added for this computer's hardware (by CachyOS's `chwd`), such as NVIDIA's.
+install_drivers = true
+# `false`: nothing tells of updates; CachyOS's `cachy-update`, which does with KDE and others, is left out.
+update_reminders = true
+# `true`: the network connections NetworkManager has saved on this system, with their passwords, are taken along.
+copy_network_connections = false
+# The public keys that may log in over SSH as the user, one a line, or the files that hold them, named from where this
+# file is. With one the SSH server starts with the computer; `ufw` lets ssh in only with `firewall_allow`.
+ssh_authorized_keys = ""
 # The SSH host keys, so that other computers go on recognising this one: the private keys themselves, one after
 # another, or the files that hold them, a line each, named from where this file is. Empty: new keys.
 ssh_host_keys = ""
@@ -124,6 +163,18 @@ save_kernel_crash_logs = false
 # Lines added to /etc/fstab, for file systems that exist already: a home directory that is kept, a data disk.
 # Their directories are made. The first user has the id 1000.
 fstab = ""
+
+# Partitions that exist already and are formatted besides `root`, each written like this, below all settings above:
+#   [[partitions_to_format]]
+#   partition = "PARTUUID=<...>"
+#   file_system = "ext4"
+#   mount = "/home"
+# Everything on them is lost. A partition has any of these:
+#   partition      as `root` is written; it may be on another disk
+#   file_system    `btrfs`, `xfs`, `ext4`, `f2fs`, `swap`, or `encrypted-swap`, which gets a new key at each start
+#   mount          the directory it is for; none with swap
+#   label          the file system's label
+#   mount_options  as `root_mount_options`
 
 # Programs of your own that the install runs, each written like this, below all other settings:
 #   [[scripts]]

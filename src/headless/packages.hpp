@@ -88,8 +88,10 @@ struct Together {
 inline constexpr std::string_view kInstallerLists{"net-profiles.toml"};
 inline constexpr std::string_view kPackageGroups{"netinstall.yaml"};
 
-/// In the environment: works out the packages for these settings from both lists in the directory `index`, leaves
-/// out what the repositories do not have, and writes the installer's lists for this install to the file `to`.
-[[nodiscard]] auto write_package_lists(const Settings& settings, const std::string& index, const std::string& to) noexcept -> std::expected<void, std::string>;
+/// In the environment: works out the packages for these settings from `lists` (the text of a `net-profiles.toml`) and
+/// the graphical installer's groups in the directory `index`, leaves out what the repositories do not have, and writes
+/// the installer's lists for this install to the file `to`.
+[[nodiscard]] auto write_package_lists(const Settings& settings, const std::string& lists, const std::string& index, const std::string& to) noexcept
+    -> std::expected<void, std::string>;
 
 }  // namespace headless

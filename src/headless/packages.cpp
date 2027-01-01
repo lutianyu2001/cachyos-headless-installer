@@ -487,8 +487,12 @@ auto listed_needing(const std::string& package, const std::vector<std::string>& 
     return needing;
 }
 
-auto write_package_lists(const Settings& settings, const std::string& index, const std::string& to) noexcept -> std::expected<void, std::string> {
-    std::expected<std::string, std::string> profiles{read_file(fmt::format("{}/{}", index, kInstallerLists))};
+auto write_package_lists(const Settings& settings, const std::string& lists, const std::string& index, const std::string& to) noexcept
+    -> std::expected<void, std::string> {
+    std::expected<std::string, std::string> profiles{lists};
+    if (!settings.package_lists.empty() && !lists.contains("[base-packages.desktop]"sv)) {
+        return std::unexpected(fmt::format("`package_lists`: not in the form of CachyOS's net-profiles.toml: {}", settings.package_lists));
+    }
     const std::expected<std::string, std::string> groups{read_file(fmt::format("{}/{}", index, kPackageGroups))};
     if (profiles->empty() || groups->empty()) {
         return std::unexpected("the installers' lists of packages are not there"s);
@@ -548,6 +552,10 @@ auto write_package_lists(const Settings& settings, const std::string& index, con
     std::string_view snapshots{};
     if (settings.boot_loader == "grub"sv) {
         wanted->insert(wanted->end(), {"grub-hook", "cachyos-grub-theme", "os-prober"});
+        if (settings.list_other_systems) {
+            // with it os-prober looks into a partition without mounting it
+            wanted->emplace_back("fuse3");
+        }
         snapshots = "grub-btrfs-support"sv;
     } else if (settings.boot_loader == "systemd-boot"sv) {
         wanted->emplace_back("systemd-boot-manager");
@@ -572,6 +580,14 @@ auto write_package_lists(const Settings& settings, const std::string& index, con
     }
     for (auto& package : firewall_packages(settings.firewall, settings.desktops.front() != "none"sv)) {
         wanted->push_back(std::move(package));
+    }
+
+    // its icon beside the clock and its timer come with it
+    if (!settings.update_reminders) {
+        std::erase(*wanted, "cachy-update");
+        if (auto without = remove_packages(*profiles, {"cachy-update"}); without) {
+            profiles = std::move(*without);
+        }
     }
 
     // en_US.UTF-8 as packages name a language: en-us

@@ -81,6 +81,10 @@ class Stock final {
     /// From here on pacman takes everything from this disk.
     [[nodiscard]] auto open() noexcept -> std::expected<void, std::string>;
 
+    /// The installer's lists of packages: CachyOS's from the index, or what `package_lists` names, which is downloaded
+    /// where it is an address.
+    [[nodiscard]] auto package_lists(const Settings& settings) const noexcept -> std::expected<std::string, std::string>;
+
     /// The directory of the index in use.
     [[nodiscard]] auto index() const noexcept -> const std::string& { return m_index; }
 

@@ -4,8 +4,8 @@
 
 # Starts the CachyOS installed on the test disk in a virtual machine and shows its state: what is mounted, what the
 # boot loader was given, which services failed. Types the passphrase of an encrypted disk when the machine starts, then
-# logs in on the login screen with the test password, unless the user is logged in already. Writes unlock.ppm
-# (before the passphrase), login.ppm and desktop.ppm beside the image.
+# logs in on the login screen with the test password (with none where the user has none), unless the user is logged in
+# already. Writes unlock.ppm (before the passphrase), login.ppm and desktop.ppm beside the image.
 #   sudo ./boot-test-disk <DIR> <OVMF_CODE> <OVMF_VARS> [<MENU_ENTRY>]
 # It starts through CachyOS's own boot loader, or, given <MENU_ENTRY> (for GRUB), through the menu entry in that file:
 # the one another system's boot menu has for this CachyOS (a file of /etc/grub.d), with the test disk's UUID put in.
@@ -57,11 +57,13 @@ change() {
 change add
 # its cache would not see what the machine writes
 losetup -d "$loop"
+for second in $(losetup -nO NAME -j "$dir/disk-2.img"); do losetup -d "$second"; done
 cp "$3" "$dir/vars.fd"
 rm -f "$dir/serial.log" "$dir/monitor"
 qemu-system-x86_64 -name cachyos-headless-installer-test -enable-kvm -cpu host -smp 4 -m 4G -machine q35 \
   -drive if=pflash,format=raw,readonly=on,file="$2" -drive if=pflash,format=raw,file="$dir/vars.fd" \
   -drive if=none,id=disk,format=raw,file="$dir/disk.img",cache=writeback -device nvme,serial=test,drive=disk \
+  -drive if=none,id=disk2,format=raw,file="$dir/disk-2.img",cache=writeback -device nvme,serial=test2,drive=disk2 \
   -device virtio-vga -display none -nic user -serial "file:$dir/serial.log" \
   -monitor "unix:$dir/monitor,server,nowait" &
 vm=$!
@@ -86,7 +88,13 @@ monitor "screendump $dir/login.ppm"
 if ! grep -q LOGGED-IN "$dir/serial.log"; then
   # GDM wants the user chosen first
   ! grep -q '^login manager: gdm' "$dir/serial.log" || { monitor "sendkey ret"; sleep 4; }
-  type_text test
+  if [ "$(setting user_without_password false)" = true ]; then
+    # Plasma shows a clock until the first key
+    ! grep -q '^login manager: plasmalogin' "$dir/serial.log" || { monitor "sendkey ret"; sleep 4; }
+    type_text ''
+  else
+    type_text test
+  fi
 fi
 sleep 25
 monitor "screendump $dir/desktop.ppm"

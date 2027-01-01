@@ -64,10 +64,8 @@ if [ -e /test-crash ]; then
 fi
 echo REPORT-BEGIN
 uname -r
-for dir in / /home /swap /boot /boot/efi /var/tmp /var/log; do
-  findmnt -rno TARGET,SOURCE,FSTYPE,OPTIONS "$dir" | cut -c1-130
-done
-lsblk -o NAME,FSTYPE,MOUNTPOINTS
+findmnt -t btrfs,ext4,xfs,f2fs,zfs,vfat -rno TARGET,SOURCE,FSTYPE,OPTIONS | cut -c1-150
+lsblk -o NAME,FSTYPE,LABEL,MOUNTPOINTS
 esp=$(findmnt -t vfat -rno TARGET | head -n 1)
 df -m "$esp" | tail -n 1
 find "$esp" -maxdepth 3 | sort | head -n 70
@@ -75,7 +73,15 @@ stat -c '%a %n' /var/tmp /root
 swapon --noheadings --show=NAME,SIZE
 cat /home/tester/marker
 cat /proc/cmdline
-getent passwd tester; id tester
+getent passwd tester; id tester; passwd -S tester
+echo "hardware clock: $(tail -n 1 /etc/adjtime)"
+echo "sshd: $(systemctl is-enabled sshd.service)"
+find /home/tester/.ssh /etc/NetworkManager/system-connections -printf '%M %u:%g %p\n' 2> /dev/null
+cat /home/tester/.ssh/authorized_keys 2> /dev/null
+nmcli -t -f NAME,TYPE,DEVICE connection
+echo "reminders of updates: $(systemctl --global is-enabled arch-update.timer arch-update-tray.service 2>&1 | paste -sd ' ' -)"
+localectl status
+echo "drivers: $(ls /var/lib/chwd/db 2> /dev/null | paste -sd ' ' -) $(pacman -Qq | grep -E '^(nvidia|linux-cachyos.*nvidia|vulkan-|open-vm-tools|qemu-guest-agent|spice-vdagent)' | paste -sd ' ' -)"
 if [ "$(getent shadow root | cut -d : -f 2)" = "$(getent shadow tester | cut -d : -f 2)" ]; then
   echo "root: the user's password"
 else
@@ -83,6 +89,7 @@ else
 fi
 grep -s -A 2 '^\[Autologin\]' /etc/plasmalogin.conf /etc/sddm.conf /etc/sddm.conf.d/*
 grep -s '^autologin' /etc/lightdm/lightdm.conf
+echo "login manager: $(basename "$(readlink -f /etc/systemd/system/display-manager.service)" .service)"
 loginctl list-sessions --no-legend | grep -q ' tester .*seat0' && echo LOGGED-IN
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d ' ' -f 2
 ls /etc/ssh | grep -c '^ssh_host_'; sshd -t && echo sshd-config-ok
@@ -94,7 +101,10 @@ hostname; cat /etc/locale.conf /etc/vconsole.conf
 grep -s Option /etc/X11/xorg.conf.d/00-keyboard.conf
 grep -v '^#' /etc/fstab | grep .
 grep -sv '^#' /etc/crypttab | grep .
-grep -sE '^GRUB_(DISTRIBUTOR|TOP_LEVEL|CMDLINE_LINUX_DEFAULT|ENABLE_CRYPTODISK)' /etc/default/grub
+grep -sE '^GRUB_(DISTRIBUTOR|TOP_LEVEL|CMDLINE_LINUX_DEFAULT|ENABLE_CRYPTODISK|DISABLE_OS_PROBER)' /etc/default/grub
+grep -shE "^[[:space:]]*(menuentry|submenu) '" /boot/grub/grub.cfg | cut -c1-110
+# the installer ran it on a loop device, where it passes over Windows
+if grep -sq '^GRUB_DISABLE_OS_PROBER=false' /etc/default/grub; then echo "os-prober:"; os-prober 2>&1; fi
 grep -s . /etc/kernel/cmdline /boot/refind_linux.conf /boot/loader/loader.conf
 grep -s '^LINUX_OPTIONS\|^DEFAULT_ENTRY' /etc/sdboot-manage.conf
 grep -sv '^#' /etc/default/limine | grep .
@@ -140,7 +150,6 @@ cat > "$mnt/test-start-sessions" <<'SESSIONS'
 #!/bin/sh
 # Logs the user in to each installed session in turn, through the login manager's automatic login, and says what ran.
 manager=$(basename "$(readlink -f /etc/systemd/system/display-manager.service)" .service)
-echo "login manager: $manager"
 grep -s '^user-session' /etc/lightdm/lightdm.conf
 grep -s . /var/lib/sddm/state.conf /etc/ly/save.txt \
   /var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicGreeter/v1/users
