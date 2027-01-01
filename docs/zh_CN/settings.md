@@ -184,7 +184,7 @@ boot_entry = "last"
 | `first` | 计算机启动 CachyOS |
 | `none` | 固件中不添加启动项，CachyOS 由其他系统的启动菜单启动 |
 
-`list_other_systems = true` 会在 GRUB 菜单中列出本机的其他系统：Windows，以及根分区既未加密、也不位于 btrfs 子卷中的 Linux 系统。
+`list_other_systems = true` 会在 GRUB 菜单中列出本机的其他系统：Windows 和各个 Linux。根分区已加密或位于 btrfs 子卷中的 Linux 由它自己的引导加载程序启动，因此选中后会先显示它自己的菜单；它的引导加载程序必须在 `esp` 指定的 EFI 系统分区中，否则不会列出。
 
 使用桌面环境时，启动菜单还会提供 CachyOS 的恢复镜像，用于恢复 btrfs 快照。它会在 EFI 系统分区中占用约 80 MiB 空间；设置 `excluded_packages = ["cachyos-recovery"]` 可将其排除。该软件包后续的更新会为该镜像添加一个启动项，排在启动顺序的最后。
 

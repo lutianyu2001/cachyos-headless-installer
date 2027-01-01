@@ -13,7 +13,8 @@
 #   sudo ./make-test-disk --remove <DIR>
 # A `<SETTING>=<VALUE>` takes the place of that setting in test.toml, to try another boot loader, file system or
 # desktop: `boot_loader=limine`, `encrypt_root=true`, `desktop='["kde", "xfce"]'`. With `list_other_systems=true` the
-# EFI system partition also gets a stand-in for Windows.
+# EFI system partition also gets a stand-in for Windows, and the folders of two other systems: of the Linux in a
+# subvolume, and of one that is not there any more.
 # <DIR>/test.toml leaves the firmware's boot entries alone, since they are this computer's. The copy inside the
 # image, for test-live, does not, and has no password and no passphrase, so that they are asked for; <INSTALLER>,
 # the program, is copied beside it.
@@ -73,7 +74,15 @@ mount "${loop}p1" "$mnt"
 cp -r /boot/efi/EFI "$mnt/"
 case " $* " in *" list_other_systems=true "*)
   mkdir -p "$mnt/EFI/Microsoft/Boot"
-  touch "$mnt/EFI/Microsoft/Boot/bootmgfw.efi" "$mnt/EFI/Microsoft/Boot/BCD" ;;
+  touch "$mnt/EFI/Microsoft/Boot/bootmgfw.efi" "$mnt/EFI/Microsoft/Boot/BCD"
+  # the boot loader of the Linux in a subvolume, and one left by a system that is gone
+  mkdir -p "$mnt/EFI/ubuntu" "$mnt/EFI/gone"
+  touch "$mnt/EFI/ubuntu/shimx64.efi" "$mnt/EFI/gone/grubx64.efi"
+  for system in ubuntu:04 gone:99; do
+    # shellcheck disable=SC2016
+    printf 'search.fs_uuid 22222222-2222-4222-8222-2222222222%s root\nset prefix=($root)/@/boot/grub\nconfigfile $prefix/grub.cfg\n' \
+      "${system#*:}" > "$mnt/EFI/${system%:*}/grub.cfg"
+  done ;;
 esac
 umount "$mnt"
 mount "${loop}p5" "$mnt"

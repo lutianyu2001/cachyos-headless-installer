@@ -1,0 +1,76 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Lists in GRUB's menu the systems that have a boot loader of their own in this computer's EFI system partition, and
+# starts them through it. That reaches a Linux that os-prober does not see: one in a subvolume of btrfs, or an
+# encrypted one. Put here by cachyos-headless-installer, run by `grub-mkconfig`, and turned on and off together with
+# os-prober, by `GRUB_DISABLE_OS_PROBER` in /etc/default/grub.
+set -e
+
+[ "$GRUB_DISABLE_OS_PROBER" = false ] || exit 0
+# shellcheck source=/dev/null
+. "${pkgdatadir:-/usr/share/grub}/grub-mkconfig_lib"
+
+esp=''
+for directory in /boot/efi /efi /boot; do
+  if mountpoint -q "$directory" && [ -d "$directory/EFI" ]; then
+    esp=$directory
+    break
+  fi
+done
+[ -n "$esp" ] || exit 0
+# shellcheck disable=SC2154
+device=$("$grub_probe" --target=device "$esp/")
+
+plain() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]'; }
+
+# what os-prober finds is in the menu already: a name a line
+listed=''
+if command -v os-prober > /dev/null; then
+  listed=$(os-prober 2> /dev/null | cut -d : -f 3 | while read -r label; do
+    plain "$label"
+    echo
+  done)
+fi
+is_listed() {
+  for other in $listed; do
+    case $other in "$1"*) return 0 ;; esac
+    case $1 in "$other"*) return 0 ;; esac
+  done
+  return 1
+}
+
+# A folder stays behind when its system is deleted. The configuration beside a GRUB names the file system that has the
+# rest of it. One that GRUB decrypts first is not to be seen from here.
+is_gone() {
+  if [ ! -f "$1/grub.cfg" ] || grep -q cryptomount "$1/grub.cfg"; then return 1; fi
+  uuids=$(grep -oE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}' "$1/grub.cfg") || return 1
+  for uuid in $uuids; do
+    ! blkid -U "$uuid" > /dev/null || return 1
+  done
+}
+
+for directory in "$esp"/EFI/*/; do
+  directory=${directory%/}
+  folder=${directory##*/}
+  name=$(plain "$folder")
+  # the fallback that is no system of its own, CachyOS's, and Windows, which os-prober finds
+  case $name in '' | boot | cachyos | microsoft) continue ;; esac
+  loader=''
+  # shim first: it starts the others where Secure Boot is on
+  for file in "$directory"/[Ss][Hh][Ii][Mm][Xx]64.[Ee][Ff][Ii] "$directory"/[Gg][Rr][Uu][Bb][Xx]64.[Ee][Ff][Ii] \
+    "$directory"/systemd-bootx64.efi "$directory"/refind_x64.efi "$directory"/limine_x64.efi; do
+    if [ -f "$file" ]; then
+      loader=${file#"$esp"}
+      break
+    fi
+  done
+  if [ -z "$loader" ] || is_listed "$name" || is_gone "$directory"; then continue; fi
+  title=$(printf '%s' "$folder" | cut -c 1 | tr '[:lower:]' '[:upper:]')$(printf '%s' "$folder" | cut -c 2-)
+  printf 'Found the boot loader of %s: %s\n' "$title" "$esp$loader" >&2
+  printf "menuentry '%s' --class %s --class os \$menuentry_id_option 'boot-loader-%s' {\n" \
+    "$(printf '%s\n' "$title" | grub_quote)" "$name" "$name"
+  prepare_grub_to_access_device "$device" | sed 's/^/  /'
+  printf "  insmod chain\n  chainloader '%s'\n}\n" "$(printf '%s\n' "$loader" | grub_quote)"
+done

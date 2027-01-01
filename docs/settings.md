@@ -190,8 +190,9 @@ boot_entry = "last"
 | `first` | the computer starts CachyOS |
 | `none` | the firmware gets no entry: CachyOS is started from another system's boot menu |
 
-`list_other_systems = true` lists the other systems of this computer in GRUB's menu: Windows, and a Linux whose root is
-neither encrypted nor in a subvolume of btrfs.
+`list_other_systems = true` lists the other systems of this computer in GRUB's menu: Windows, and any Linux. One whose
+root is encrypted or in a subvolume of btrfs is started through its own boot loader, so its own menu comes next, and is
+listed only when that boot loader is in the EFI system partition `esp` names.
 
 With a desktop, the boot menu also offers CachyOS's recovery image, which restores snapshots of btrfs. It takes about
 80 MiB of the EFI system partition; `excluded_packages = ["cachyos-recovery"]` leaves it out. A later update of that

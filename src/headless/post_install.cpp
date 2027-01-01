@@ -32,6 +32,11 @@ namespace {
 
 using Result = std::expected<void, std::string>;
 
+constexpr char kOtherBootLoaderScript[] = {
+#embed "grub/31_other_boot_loaders"
+};
+constexpr std::string_view kOtherBootLoaders{kOtherBootLoaderScript, sizeof(kOtherBootLoaderScript)};
+
 auto wrong(std::string text) noexcept -> Result {
     return std::unexpected(std::move(text));
 }
@@ -582,6 +587,9 @@ WantedBy=multi-user.target
             }
             if (m_settings.list_other_systems) {
                 grub.lines.emplace_back("GRUB_DISABLE_OS_PROBER=false");
+                if (!write_file(m_root + "/etc/grub.d/31_other_boot_loaders", kOtherBootLoaders, 0755)) {
+                    return wrong("could not write \"/etc/grub.d/31_other_boot_loaders\"");
+                }
             }
             // the first kernel named is the one started by default, whichever sorts first
             grub.lines.push_back(fmt::format("GRUB_TOP_LEVEL=\"/boot/vmlinuz-{}\"", first_kernel));

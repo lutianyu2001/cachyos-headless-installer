@@ -91,7 +91,8 @@ encryption_passphrase = ""
 # goes on starting what it starts now. `first`: CachyOS is started by default. `none`: the firmware's entries stay
 # as they are, and CachyOS is started from another system's boot menu.
 boot_entry = "last"
-# `true`: GRUB's menu also lists the other systems of this computer. Only with `grub`.
+# `true`: GRUB's menu also lists the other systems of this computer; one that has a boot loader of its own in the same
+# EFI system partition may show its own menu next. Only with `grub`.
 list_other_systems = false
 
 # What follows is optional.
