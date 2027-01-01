@@ -500,7 +500,8 @@ is not finished, and the install can be run again. Every run with a connection t
 `download` again, also when their files are there already.
 
 [`recovery-network.sh`](../examples/recovery-network.sh) is an example: it gives CachyOS's recovery image, which has
-no drivers for network cards, a connection over a cable.
+no drivers for network cards, the network. A cable works by itself; for Wi-Fi, press Ctrl+Alt+F2 in the recovery image,
+which opens `iwctl`. The beginning of the script says what to type there and which cards it knows.
 
 ## Several Settings Files
 

@@ -472,7 +472,7 @@ run = "set-up-theme.sh"
 
 脚本执行失败会终止安装。如果失败的是 `download` 阶段的脚本，此时尚未做任何更改；如果失败的是其他阶段的脚本，新系统尚未装好，可以重新运行安装程序。每次联网运行安装程序时，都会再次运行 `download` 阶段的脚本，即使它们要下载的文件已经在目录里。
 
-[`recovery-network.sh`](../../examples/recovery-network.sh) 是一个示例，CachyOS 的恢复镜像不带网卡驱动，这个脚本让它能用网线联网。
+[`recovery-network.sh`](../../examples/recovery-network.sh) 是一个示例，CachyOS 的恢复镜像不带网卡驱动，这个脚本让它能够联网。插上网线就能用；要用 Wi-Fi，在恢复镜像中按 Ctrl+Alt+F2 打开 `iwctl`。要输入的命令和支持的网卡，见脚本开头。
 
 ## 多个设置文件
 
