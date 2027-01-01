@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `post_install_hook`,
+// Modified by Tianyu (Sky) Lu in 2026: removed `CreateLayout`; added `packages_hook`, `post_install_hook`,
 // `pacman_conf` and `recovery`;
 // the running system's keyboard is left alone.
 
@@ -206,6 +206,10 @@ struct InstallContext {
 
     /// Carry the live ISO's NetworkManager system-connections into the target.
     bool carry_live_network{true};
+
+    /// Called with the mountpoint once the packages and users are there, before the initramfs is made. An error ends
+    /// the install.
+    std::function<std::expected<void, std::string>(const std::string&)> packages_hook;
 
     /// Host script run while the target is still mounted.
     std::string post_install_script;

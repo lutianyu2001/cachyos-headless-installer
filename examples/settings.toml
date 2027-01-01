@@ -124,3 +124,14 @@ save_kernel_crash_logs = false
 # Lines added to /etc/fstab, for file systems that exist already: a home directory that is kept, a data disk.
 # Their directories are made. The first user has the id 1000.
 fstab = ""
+
+# Programs of your own that the install runs, each written like this, below all other settings:
+#   [[scripts]]
+#   when = "end"
+#   run = "my-script.sh"
+# `run` is named from where this file is. `when` says at which point it runs, always as root; one that fails ends the
+# install:
+#   download  on this system, once everything is downloaded: the only point with the internet. What the other scripts
+#             need goes into the directory $SCRIPT_FILES, which they see too.
+#   packages  in the new system, before its initial ramdisk and boot loader are made
+#   end       in the new system, after everything else

@@ -136,6 +136,7 @@ add_executable(${PROJECT_NAME}
    src/headless/post_install.cpp src/headless/post_install.hpp
    src/headless/prepare.cpp src/headless/prepare.hpp
    src/headless/run.cpp src/headless/run.hpp
+   src/headless/scripts.cpp src/headless/scripts.hpp
    src/headless/settings.cpp src/headless/settings.hpp
    src/headless/signals.cpp src/headless/signals.hpp
    src/headless/stock.cpp src/headless/stock.hpp

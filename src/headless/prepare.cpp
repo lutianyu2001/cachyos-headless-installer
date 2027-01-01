@@ -5,6 +5,7 @@
 #include "headless/ask.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
+#include "headless/scripts.hpp"
 
 #include <ranges>   // for views::drop
 #include <utility>  // for move
@@ -107,12 +108,16 @@ auto prepare(const std::string& settings_file, const PrepareOptions& options) no
     if (auto checked = check_settings(settings); !checked) {
         return std::unexpected(std::move(checked.error()));
     }
+    if (auto read = read_scripts(settings); !read) {
+        return std::unexpected(std::move(read.error()));
+    }
     prepared.download_only = options.download_only;
     prepared.any_computer  = options.any_computer || (options.download_only && !on_this_computer(settings));
     if (prepared.any_computer) {
         msg("What will be downloaded");
         msg2("for any computer: the partitions the settings name are not looked at, and the drivers for every device are taken along");
         msg2(fmt::format("the system: {}", system_named(settings)));
+        show_scripts(settings);
         return prepared;
     }
     auto found = inspect(settings);

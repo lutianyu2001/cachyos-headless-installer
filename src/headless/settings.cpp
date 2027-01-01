@@ -37,7 +37,7 @@ struct Field {
     Member member;
 };
 
-// every key a settings file may hold, besides `extends`, `desktop` and the firewall's
+// every key a settings file may hold, besides `extends`, `desktop`, `scripts` and the firewall's
 const std::array kFields{
     Field{"root"sv, &Settings::root},
     Field{"esp"sv, &Settings::esp},
@@ -249,6 +249,46 @@ auto read_rules(const toml::node& node, std::string_view setting) -> std::expect
     return rules;
 }
 
+// The entries of `scripts`, their files named from where `file` is. The error comes without the file.
+auto read_script_entries(const toml::node& node, const std::string& file) -> std::expected<std::vector<Script>, std::string> {
+    constexpr std::array times{"download"sv, "packages"sv, "end"sv};
+    const auto wrong = [](const toml::node& where, std::string_view text) {
+        return std::unexpected(fmt::format("line {}: {}", where.source().begin.line, text));
+    };
+    const auto* list = node.as_array();
+    if (list == nullptr) {
+        return wrong(node, "each script is written under `[[scripts]]`, with `when` and `run`");
+    }
+    std::vector<Script> scripts{};
+    for (const auto& element : *list) {
+        const auto* table = element.as_table();
+        if (table == nullptr) {
+            return wrong(element, "each script is written under `[[scripts]]`, with `when` and `run`");
+        }
+        Script script{};
+        for (const auto& [key, value] : *table) {
+            const auto name = key.str();
+            if (name != "when"sv && name != "run"sv) {
+                return wrong(value, fmt::format("a script has `when` and `run`, not \"{}\"; other settings go above the first `[[scripts]]`", name));
+            }
+            const auto text = value.value<std::string>();
+            if (!value.is_string() || !text || text->empty()) {
+                return wrong(value, fmt::format("`{}` takes a string in quotes", name));
+            }
+            (name == "when"sv ? script.when : script.run) = *text;
+        }
+        if (!one_of(times, script.when)) {
+            return wrong(element, fmt::format("`when` of a script: {}", listed(times)));
+        }
+        if (script.run.empty()) {
+            return wrong(element, "a script has no `run`, the file to run");
+        }
+        script.run = (fs::path{file}.parent_path() / script.run).lexically_normal().string();
+        scripts.push_back(std::move(script));
+    }
+    return scripts;
+}
+
 // One settings file as it was read, and the files it extends, in the order it lists them.
 struct Source {
     toml::table table{};
@@ -383,6 +423,14 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
                 return fmt::format("\"{}\", {}", file, rules.error());
             }
             (name == "firewall_allow"sv ? settings.firewall.allow : settings.firewall.deny) = std::move(*rules);
+            continue;
+        }
+        if (name == "scripts"sv) {
+            auto scripts = read_script_entries(node, file);
+            if (!scripts) {
+                return fmt::format("\"{}\", {}", file, scripts.error());
+            }
+            settings.scripts = std::move(*scripts);
             continue;
         }
         if (name == "desktop"sv) {

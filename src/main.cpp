@@ -16,6 +16,7 @@
 #include "headless/others.hpp"
 #include "headless/prepare.hpp"
 #include "headless/run.hpp"
+#include "headless/scripts.hpp"
 #include "headless/signals.hpp"
 
 #include <fcntl.h>   // for open, O_WRONLY, O_CREAT, O_TRUNC, O_CLOEXEC
@@ -192,6 +193,8 @@ auto install(const headless::Prepared& prepared, headless::DownloadDirectory& do
                 const Readying how{.direct = environment->direct(), .online = connected, .go_on = go_on};
                 if (const int status = environment->run([&] { return make_ready(prepared, environment->shared(), how); }); status != 0) {
                     problem = fmt::format("could not prepare the install{}; nothing was changed", crash(status));
+                } else if (auto ran = run_download_scripts(settings, downloads.path(), connected); !ran) {
+                    problem = fmt::format("{}; nothing was changed", ran.error());
                 } else if (connected) {
                     keep_newest_image(downloads.path());
                 }

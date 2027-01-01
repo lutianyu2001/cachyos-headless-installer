@@ -5,6 +5,7 @@
 #include "headless/files.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
+#include "headless/scripts.hpp"
 #include "headless/stock.hpp"
 
 #include <sys/stat.h>  // for chmod, chown
@@ -83,7 +84,8 @@ class Setup final {
     auto all() -> Result {
         for (const auto step : {&Setup::passwords, &Setup::ssh_host_keys, &Setup::numbers_and_dates, &Setup::directory_modes,
                  &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard_variant, &Setup::system_log,
-                 &Setup::kernel_crash_logs, &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers}) {
+                 &Setup::kernel_crash_logs, &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers,
+                 &Setup::scripts}) {
             if (auto done = (this->*step)(); !done) {
                 return done;
             }
@@ -622,9 +624,14 @@ class Setup final {
         return rebuilt ? Result{} : wrong("could not build the initial ramdisks and the boot menu again");
     }
 
-    // last: until here pacman takes the packages from this disk
+    // until here pacman takes the packages from this disk
     auto servers() -> Result {
         return give_servers(m_shared, m_root) ? Result{} : wrong("could not write pacman's configuration and its servers");
+    }
+
+    // last: they find the system as it will be
+    auto scripts() -> Result {
+        return run_scripts(m_settings, "end"sv, m_shared, m_root);
     }
 
     const Prepared& m_prepared;

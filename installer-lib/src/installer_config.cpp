@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
 // Modified by Tianyu (Sky) Lu in 2026: added `assume_headless` and `recovery`; passes
-// `post_install_hook`, `net_profiles_url` and `pacman_conf` on.
+// `packages_hook`, `post_install_hook`, `net_profiles_url` and `pacman_conf` on.
 
 #include "cachyos/installer_config.hpp"
 
@@ -630,6 +630,7 @@ auto installer_config_to_inputs(const InstallerConfig& cfg) noexcept
     inputs.ctx.recovery              = cfg.recovery;
     inputs.ctx.netinstall_groups     = cfg.netinstall_groups;
     inputs.ctx.post_install_script   = cfg.post_install.value_or("");
+    inputs.ctx.packages_hook         = cfg.packages_hook;
     inputs.ctx.post_install_hook     = cfg.post_install_hook;
 
     const auto& console_keymap = cfg.console_keymap ? cfg.console_keymap : cfg.xkbmap;

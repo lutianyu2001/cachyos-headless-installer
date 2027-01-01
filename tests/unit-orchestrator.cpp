@@ -113,6 +113,14 @@ TEST_CASE("plan_steps")
         const auto plan         = plan_steps(ctx);
         REQUIRE_LT(position(plan, StepId::PostInstall), position(plan, StepId::Cleanup));
     }
+    SECTION("the packages' hook only when there is one, before the initramfs is made")
+    {
+        REQUIRE_FALSE(std::ranges::contains(plan_steps(ctx), StepId::PackagesHook));
+        ctx.packages_hook = [](const std::string&) -> std::expected<void, std::string> { return {}; };
+        const auto plan   = plan_steps(ctx);
+        REQUIRE_LT(position(plan, StepId::Users), position(plan, StepId::PackagesHook));
+        REQUIRE_LT(position(plan, StepId::PackagesHook), position(plan, StepId::Initramfs));
+    }
 }
 
 TEST_CASE("run reports cancel to observers and stops")

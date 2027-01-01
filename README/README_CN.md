@@ -165,7 +165,7 @@ cachyos-headless-installer [--check | --download-only | --yes] [--download-dir <
 | `firewall` | `ufw`, `firewalld`, `none` |
 | `firewall_incoming` | `deny`（没有任何规则涉及的连接会被拒绝）、`allow` |
 
-[`docs/zh_CN/settings.md`](../docs/zh_CN/settings.md) 通过示例说明了每一项设置，包括防火墙规则、软件包、SSH 主机密钥、需要保留的家目录，以及如何在多个设置文件之间共用设置。
+[`docs/zh_CN/settings.md`](../docs/zh_CN/settings.md) 通过示例说明了每一项设置，包括防火墙规则、软件包、SSH 主机密钥、需要保留的家目录、自己的脚本，以及如何在多个设置文件之间共用设置。
 
 ## 测试
 

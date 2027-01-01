@@ -9,6 +9,7 @@
 #include "headless/packages.hpp"
 #include "headless/post_install.hpp"
 #include "headless/run.hpp"
+#include "headless/scripts.hpp"
 #include "headless/stock.hpp"
 
 #include "install_observers.hpp"
@@ -27,7 +28,7 @@
 #include <sys/stat.h>   // for chmod
 #include <unistd.h>     // for chdir
 
-#include <algorithm>   // for transform
+#include <algorithm>   // for contains, transform
 #include <array>       // for array
 #include <cctype>      // for tolower
 #include <filesystem>  // for create_directories, exists, rename
@@ -374,6 +375,9 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     config.pacman_conf       = fmt::format("{}{}", shared, kTargetConfiguration);
     if (!prepared.passphrase.empty() && settings.encrypt_root) {
         (settings.root_file_system == "zfs"sv ? config.zfs_passphrase : config.luks_passphrase) = prepared.passphrase;
+    }
+    if (std::ranges::contains(settings.scripts, "packages"sv, &Script::when)) {
+        config.packages_hook = [&](const std::string& mountpoint) { return run_scripts(settings, "packages"sv, shared, mountpoint); };
     }
     config.post_install_hook = [&](const std::string& mountpoint) -> std::expected<void, std::string> {
         auto done = post_install(prepared, shared, mountpoint);

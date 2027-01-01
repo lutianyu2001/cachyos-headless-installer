@@ -338,6 +338,41 @@ sudo find /var/lib/systemd/pstore -name dmesg.txt
 
 A computer that freezes before the kernel can react leaves none. Left out, nothing is kept.
 
+## Scripts
+
+```toml
+[[scripts]]
+when = "download"
+run = "fetch-theme.sh"
+
+[[scripts]]
+when = "end"
+run = "set-up-theme.sh"
+```
+
+Programs of your own that the install runs, in the order they are written. In TOML, everything below a `[[scripts]]`
+belongs to that script, so they go at the end of the file, below all other settings.
+
+- `run`: the file, named from where the settings file is. Its first line names what runs it, such as `#!/bin/sh`.
+- `when`: at which point it runs, always as root:
+
+| `when` | Where it runs | When |
+| --- | --- | --- |
+| `download` | on the system the installer was started from, in the directory of the script | after everything else is downloaded, before anything is formatted |
+| `packages` | in the new system | after its packages and the user are there, before its initial ramdisk and boot loader are made |
+| `end` | in the new system | after everything else |
+
+Only `download` has the internet: what the other scripts need is downloaded there, into the directory
+`$SCRIPT_FILES`, which all of them see. `$SCRIPT_WHEN` holds the script's `when`, so one file can serve several.
+In the new system no service is running: `systemctl enable` works, `systemctl start` does not.
+
+A script that fails ends the install. After one for `download` nothing was changed yet; after the others the new system
+is not finished, and the install can be run again. Every run with a connection to the internet runs those for
+`download` again, also when their files are there already.
+
+[`recovery-network.sh`](../examples/recovery-network.sh) is an example: it gives CachyOS's recovery image, which has
+no drivers for network cards, a connection over a cable.
+
 ## Several Settings Files
 
 A file takes the values it leaves out from the files it extends:

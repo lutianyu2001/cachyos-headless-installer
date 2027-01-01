@@ -27,6 +27,8 @@ struct RunOptions {
     bool quiet{false};
     // the program's standard output goes to ours, for a command whose progress is to be seen
     bool show{false};
+    // the program is killed when a signal asks this one to end
+    bool interruptible{false};
 };
 
 /// Runs `argv[0]`, looked up on `PATH`, and waits for it. Status 127 when it cannot be started.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "headless/run.hpp"
+#include "headless/signals.hpp"
 
 #include <fcntl.h>     // for open, O_RDONLY, O_WRONLY, O_CLOEXEC
 #include <sys/wait.h>  // for waitpid, WIFEXITED, WEXITSTATUS, WTERMSIG
@@ -66,6 +67,9 @@ auto run(const std::vector<std::string>& argv, const RunOptions& options) noexce
         ::execvp(arguments[0], arguments.data());
         ::_exit(127);
     }
+    if (options.interruptible) {
+        kill_on_signal(child);
+    }
     ::close(to_child[0]);
     ::close(from_child[1]);
     // a program that does not read its input must not end this one
@@ -87,6 +91,9 @@ auto run(const std::vector<std::string>& argv, const RunOptions& options) noexce
 
     int status = 0;
     while (::waitpid(child, &status, 0) < 0 && errno == EINTR) { }
+    if (options.interruptible) {
+        kill_on_signal(0);
+    }
     outcome.status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     while (!outcome.output.empty() && outcome.output.back() == '\n') {
         outcome.output.pop_back();

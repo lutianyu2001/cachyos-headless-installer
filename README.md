@@ -173,7 +173,7 @@ Linux, whose home directory, swap file and SSH host keys it uses too.
 | `firewall_incoming` | `deny` (connections that no rule is about are refused), `allow` |
 
 [`docs/settings.md`](docs/settings.md) explains every setting with examples: the firewall's rules, packages, SSH host
-keys, a home directory that is kept, and settings shared by several files.
+keys, a home directory that is kept, scripts of your own, and settings shared by several files.
 
 ## Testing
 

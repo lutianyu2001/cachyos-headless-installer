@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
 // SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
 // SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
-// Modified by Tianyu (Sky) Lu in 2026: runs `post_install_hook`; follows `ApplyLayout`.
+// Modified by Tianyu (Sky) Lu in 2026: runs `packages_hook` and `post_install_hook`; follows `ApplyLayout`.
 
 #include "cachyos/orchestrator.hpp"
 #include "cachyos/steps.hpp"
@@ -50,6 +50,8 @@ constexpr auto fatal_label(StepId step) noexcept -> std::string_view {
         return "User creation failed"sv;
     case StepId::Chwd:
         return "Hardware driver installation failed"sv;
+    case StepId::PackagesHook:
+        return "A script failed"sv;
     case StepId::Initramfs:
         return "Initramfs generation failed"sv;
     case StepId::Bootloader:
@@ -173,6 +175,9 @@ auto plan_steps(const InstallContext& ctx) noexcept -> std::vector<StepId> {
     if (ctx.carry_live_network) {
         plan.push_back(StepId::NetworkCarryover);
     }
+    if (ctx.packages_hook) {
+        plan.push_back(StepId::PackagesHook);
+    }
     plan.append_range(std::initializer_list{
         // bootloader config generation needs the images in place
         StepId::Initramfs,
@@ -229,6 +234,8 @@ auto run_step(StepId step, const InstallRequest& request) noexcept -> StepOutcom
             return StepOutcome{.status = StepStatus::Warning, .warnings = {"network connection carryover failed"}};
         }
         return StepOutcome{};
+    case StepId::PackagesHook:
+        return from_expected(ctx.packages_hook(ctx.mountpoint), step);
     case StepId::Initramfs:
         return from_expected(steps::initramfs(ctx), step);
     case StepId::Bootloader:

@@ -361,6 +361,17 @@ auto system_named(const Settings& settings) noexcept -> std::string {
         settings.host_name, settings.user_name, settings.user_shell);
 }
 
+void show_scripts(const Settings& settings) noexcept {
+    for (const auto& [when, text] : {std::pair{"download"sv, "on this system, after the download"sv},
+             std::pair{"packages"sv, "in the new system, once its packages are installed"sv}, std::pair{"end"sv, "in the new system, at the end"sv}}) {
+        for (const auto& script : settings.scripts) {
+            if (script.when == when) {
+                msg2(fmt::format("script run {}: \"{}\"", text, script.run));
+            }
+        }
+    }
+}
+
 void show_plan(const Settings& settings, const Target& target) noexcept {
     msg2(fmt::format("format and install onto: {} ({}, now: {})", target.root_dev, target.size, target.holds));
     msg2(fmt::format("as: {}{}", settings.root_file_system, settings.encrypt_root ? ", encrypted" : ""));
@@ -411,6 +422,7 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     if (!target.ssh_keys.empty()) {
         msg2(fmt::format("SSH host keys: the {} given", count(target.ssh_keys, "-----BEGIN "sv)));
     }
+    show_scripts(settings);
 }
 
 }  // namespace headless

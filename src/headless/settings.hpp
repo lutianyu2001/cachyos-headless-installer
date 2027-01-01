@@ -19,6 +19,15 @@ namespace headless {
 /// CachyOS's recovery image, whose package puts it into the EFI system partition.
 inline constexpr std::string_view kRecovery{"cachyos-recovery"};
 
+/// A script of the user's own, and when the install runs it: `download`, `packages` or `end`.
+struct Script {
+    std::string when{};
+    // its file, with the whole path
+    std::string run{};
+    // what is in the file, once `read_scripts` was called
+    std::string content{};
+};
+
 struct Settings {
     // the partition that is formatted and installed onto, and the EFI system partition
     std::string root{};
@@ -58,6 +67,7 @@ struct Settings {
     std::string system_log_max_size{};
     bool save_kernel_crash_logs{false};
     std::string fstab{};
+    std::vector<Script> scripts{};
 
     // The directory of the file that sets `ssh_host_keys`: files it names are looked up from there.
     std::string ssh_host_keys_directory{};

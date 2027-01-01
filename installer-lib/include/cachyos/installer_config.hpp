@@ -130,6 +130,9 @@ struct InstallerConfig {
     // Post-install
     std::optional<std::string> post_install{};
 
+    /// @ref InstallContext::packages_hook. Set by a program that builds the config itself.
+    std::function<std::expected<void, std::string>(const std::string&)> packages_hook{};
+
     /// Called while the target is still mounted, with its mountpoint. Set by a program that builds the config
     /// itself: a config file has no key for it.
     std::function<std::expected<void, std::string>(const std::string&)> post_install_hook{};

@@ -1,3 +1,8 @@
+// SPDX-FileCopyrightText: Copyright (C) 2022-2024 Vladislav Nepogodin
+// SPDX-FileCopyrightText: 2026 Tianyu (Sky) Lu
+// SPDX-License-Identifier: GPL-3.0-only AND GPL-3.0-or-later
+// Modified by Tianyu (Sky) Lu in 2026: added the step `PackagesHook`.
+
 #include "cachyos/session.hpp"
 
 #include <array>    // for array
@@ -33,6 +38,7 @@ constexpr std::array kStepLabels{
     "Detecting encryption state..."sv,
     "Enabling system services..."sv,
     "Running final validation..."sv,
+    "Running the scripts for the installed packages..."sv,
     "Running post-install script..."sv,
     "Creating installation snapshot..."sv,
     "Cleaning up..."sv,

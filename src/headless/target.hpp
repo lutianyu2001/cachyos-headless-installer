@@ -57,6 +57,9 @@ struct Target {
 /// Shows what the install will do.
 void show_plan(const Settings& settings, const Target& target) noexcept;
 
+/// Shows the scripts of the settings, in the order they run.
+void show_scripts(const Settings& settings) noexcept;
+
 /// Whether both partitions the settings name are on this computer.
 [[nodiscard]] auto on_this_computer(const Settings& settings) noexcept -> bool;
 

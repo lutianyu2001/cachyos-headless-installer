@@ -219,6 +219,46 @@ TEST_CASE("the largest size of the system log")
     }
 }
 
+TEST_CASE("scripts are read")
+{
+    const Directory directory{};
+    const auto problem = [&](std::string_view text) {
+        const auto settings = headless::load_settings(directory.file("wrong.toml", text));
+        return settings ? ""s : settings.error();
+    };
+
+    SECTION("in their order, each file named from where the settings file is")
+    {
+        directory.file("shared/common.toml", "[[scripts]]\nwhen = \"end\"\nrun = \"a.sh\"\n\n[[scripts]]\nwhen = \"download\"\nrun = \"../b.sh\"\n");
+        const auto settings = headless::load_settings(directory.file("pc.toml", "extends = \"shared/common.toml\"\n"));
+        REQUIRE(settings.has_value());
+        REQUIRE(settings->scripts.size() == 2);
+        CHECK(settings->scripts[0].when == "end");
+        CHECK(settings->scripts[0].run.ends_with("/shared/a.sh"));
+        CHECK(settings->scripts[1].when == "download");
+        CHECK(settings->scripts[1].run.ends_with("/b.sh"));
+        CHECK_FALSE(settings->scripts[1].run.contains(".."));
+    }
+    SECTION("a file's own replace those of the file it extends")
+    {
+        directory.file("common.toml", "[[scripts]]\nwhen = \"end\"\nrun = \"a.sh\"\n");
+        const auto settings = headless::load_settings(directory.file("pc.toml", "extends = \"common.toml\"\nscripts = []\n"));
+        REQUIRE(settings.has_value());
+        CHECK(settings->scripts.empty());
+    }
+    SECTION("what is wrong with one is said")
+    {
+        CHECK(problem("scripts = \"a.sh\"\n").contains("line 1: each script is written under `[[scripts]]`"));
+        CHECK(problem("scripts = [\"a.sh\"]\n").contains("each script is written under `[[scripts]]`"));
+        CHECK(problem("[[scripts]]\nwhen = \"later\"\nrun = \"a.sh\"\n").contains("`when` of a script: `download`, `packages` or `end`"));
+        CHECK(problem("[[scripts]]\nrun = \"a.sh\"\n").contains("`when` of a script"));
+        CHECK(problem("[[scripts]]\nwhen = \"end\"\n").contains("a script has no `run`"));
+        CHECK(problem("[[scripts]]\nwhen = \"end\"\nrun = true\n").contains("line 3: `run` takes a string in quotes"));
+        // a setting written after it belongs to it in TOML
+        CHECK(problem("[[scripts]]\nwhen = \"end\"\nrun = \"a.sh\"\ndesktop = \"kde\"\n").contains("line 4: a script has `when` and `run`, not \"desktop\"; other settings go above"));
+    }
+}
+
 TEST_CASE("a settings file extends others")
 {
     const Directory directory{};
