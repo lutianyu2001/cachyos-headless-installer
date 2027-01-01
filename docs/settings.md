@@ -171,6 +171,17 @@ To switch between desktops on the login screen, list them. The first is the defa
 
 CachyOS's own look comes with the first desktop that has one; the others may start as their projects ship them.
 
+### Keyring
+
+```toml
+keyring = "gnome-keyring"
+```
+
+Where programs save passwords. Left out, they go into what the desktop comes with, which for KDE is KWallet. With
+`gnome-keyring` they go into the GNOME keyring, those of KDE's own programs too, and a home directory that is kept goes
+on using the passwords saved there by another desktop. Logging in with the password opens the keyring; with `autologin`
+it asks for its password when a program first needs it. Only with the desktop `kde`.
+
 ## Boot Loader
 
 ```toml

@@ -146,6 +146,30 @@ fi
 pacman -Qq | grep fish
 journalctl -b -p err --no-pager -o cat | sort | uniq -c | sort -rn | head -n 15
 echo REPORT-END
+# with `keyring`: what a program of KDE's saves through KWallet, looked for in the GNOME keyring of the user logged in
+if [ -e /etc/xdg/kwalletrc ]; then
+  tries=0
+  until pgrep -u tester -x plasmashell > /dev/null || [ "$tries" -ge 150 ]; do tries=$((tries + 1)); sleep 1; done
+  # until the desktop has told D-Bus where it shows windows
+  sleep 10
+  echo LOGIN-REPORT-BEGIN
+  as_user() { runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus timeout 15 "$@"; }
+  wallet() {
+    method=$1
+    shift
+    as_user gdbus call --session -d org.kde.kwalletd6 -o /modules/kwalletd6 -m "org.kde.KWallet.$method" "$@" 2>&1
+  }
+  name=$(wallet networkWallet | sed "s/^('//; s/',)$//")
+  handle=$(wallet open "$name" 0 test | tr -dc '0-9-')
+  wallet createFolder "$handle" Test test > /dev/null
+  wallet writePassword "$handle" Test entry kept-by-kwallet test > /dev/null
+  echo "keyring: wallet \"$name\", in the GNOME keyring: $(as_user secret-tool lookup server Test user entry 2>&1)"
+  echo "keyring: $(cat /proc/[0-9]*/comm | grep -E '^(ksecretd|kwalletd6|gnome-keyring-d)$' | sort -u | paste -sd ' ' -)"
+  pacman -Qq | grep -E '^(gnome-keyring|kwallet-pam)$'
+  grep Secret /etc/xdg/xdg-desktop-portal/kde-portals.conf
+  runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user --failed --no-legend --plain
+  echo LOGIN-REPORT-END
+fi
 REPORT
 chmod +x "$mnt/test-report"
 case $(sed -n 's/^desktop = //p' /test/test.toml) in *,*) touch "$mnt/test-sessions" ;; esac

@@ -13,6 +13,7 @@
 # probe-firewall describes them.
 # With several desktops it first starts each installed session in turn, then logs in to the one the login screen offers.
 # With save_kernel_crash_logs = true the machine crashes once, starts again and shows what was saved of the crash.
+# With `keyring` it also shows, once logged in, where a password of a program of KDE's went.
 # The report service and the menu entry it adds to the test disk are removed again. Reads the settings of the install
 # from <DIR>/test.toml. It opens the installed system in a container that has the tools for every file system,
 # built from the Containerfile beside this file when it is not there (podman).
@@ -97,6 +98,10 @@ if ! grep -q LOGGED-IN "$dir/serial.log"; then
   fi
 fi
 sleep 25
+if [ -n "$(setting keyring '')" ]; then
+  tries=0
+  until grep -q LOGIN-REPORT-END "$dir/serial.log" || [ "$tries" -ge 90 ]; do tries=$((tries + 1)); sleep 1; done
+fi
 monitor "screendump $dir/desktop.ppm"
 monitor system_powerdown
 tries=0

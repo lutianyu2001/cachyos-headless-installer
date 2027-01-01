@@ -130,6 +130,7 @@ add_executable(${PROJECT_NAME}
    src/headless/format.cpp src/headless/format.hpp
    src/headless/install.cpp src/headless/install.hpp
    src/headless/keyboard.cpp src/headless/keyboard.hpp
+   src/headless/keyring.cpp src/headless/keyring.hpp
    src/headless/licenses.cpp src/headless/licenses.hpp
    src/headless/messages.cpp src/headless/messages.hpp
    src/headless/network.cpp src/headless/network.hpp

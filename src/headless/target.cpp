@@ -538,6 +538,9 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
             msg2(fmt::format("  refuses: {}", describe(rule)));
         }
     }
+    if (!settings.keyring.empty()) {
+        msg2(fmt::format("passwords that programs save: in \"{}\", those of KDE's programs too", settings.keyring));
+    }
     if (!settings.system_log_max_size.empty()) {
         msg2(fmt::format("system log: at most {}", settings.system_log_max_size));
     }

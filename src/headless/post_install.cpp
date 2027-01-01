@@ -4,6 +4,7 @@
 #include "headless/post_install.hpp"
 #include "headless/files.hpp"
 #include "headless/keyboard.hpp"
+#include "headless/keyring.hpp"
 #include "headless/messages.hpp"
 #include "headless/run.hpp"
 #include "headless/scripts.hpp"
@@ -18,6 +19,7 @@
 #include <ranges>      // for views::drop
 #include <regex>       // for regex, regex_replace, regex_search
 #include <tuple>       // for tuple
+#include <utility>     // for pair
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -92,7 +94,7 @@ class Setup final {
 
     auto all() -> Result {
         for (const auto step : {&Setup::passwords, &Setup::user, &Setup::ssh_server, &Setup::ssh_host_keys, &Setup::network_connections, &Setup::numbers_and_dates,
-                 &Setup::directory_modes, &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard, &Setup::system_log,
+                 &Setup::directory_modes, &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard, &Setup::keyring, &Setup::system_log,
                  &Setup::kernel_crash_logs, &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers,
                  &Setup::scripts}) {
             if (auto done = (this->*step)(); !done) {
@@ -519,6 +521,25 @@ WantedBy=multi-user.target
             const auto to = fmt::format("{}{}/{}", m_root, directory, connection.file);
             if (!write_file(to, connection.content, 0600) || ::chmod(to.c_str(), 0600) != 0) {
                 return wrong(fmt::format("could not write \"{}/{}\"", directory, connection.file));
+            }
+        }
+        return {};
+    }
+
+    // KDE's programs know KWallet alone: it goes on answering them and hands what they save to the keyring. Programs in
+    // a sandbox ask the desktop's portal, which KDE's settings send to KWallet's own store.
+    auto keyring() -> Result {
+        if (m_settings.keyring.empty()) {
+            return {};
+        }
+        msg2(fmt::format("passwords that programs save: in \"{}\"", m_settings.keyring));
+        const auto portals = with_secret_portal(read_file(m_root + "/usr/share/xdg-desktop-portal/kde-portals.conf"), m_settings.keyring);
+        const auto directory = "/etc/xdg/xdg-desktop-portal"s;
+        std::error_code failed{};
+        fs::create_directories(m_root + directory, failed);
+        for (const auto& [file, content] : {std::pair{"/etc/xdg/kwalletrc"s, "[KSecretD]\nEnabled=false\n"s}, std::pair{directory + "/kde-portals.conf", portals}}) {
+            if (!write_file(m_root + file, content)) {
+                return wrong(fmt::format("could not write \"{}\"", file));
             }
         }
         return {};

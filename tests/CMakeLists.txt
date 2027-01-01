@@ -10,6 +10,7 @@ list(APPEND test_SOURCES
         ${CMAKE_SOURCE_DIR}/src/headless/files.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/firewall.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/keyboard.cpp
+        ${CMAKE_SOURCE_DIR}/src/headless/keyring.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/messages.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/network.cpp
         ${CMAKE_SOURCE_DIR}/src/headless/packages.cpp

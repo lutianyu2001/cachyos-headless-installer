@@ -245,6 +245,18 @@ TEST_CASE("the largest size of the system log")
     }
 }
 
+TEST_CASE("the keyring is KDE's to choose")
+{
+    for (const auto* lines : {"keyring = \"\"\n", "keyring = \"gnome-keyring\"\n", "keyring = \"gnome-keyring\"\ndesktop = [\"xfce\", \"kde\"]\n",
+             "keyring = \"gnome-keyring\"\nexcluded_packages = [\"kwallet-pam\"]\n"}) {
+        CHECK(checked(lines).empty());
+    }
+    for (const auto* lines : {"keyring = \"kwallet\"\n", "keyring = \"gnome-keyring\"\ndesktop = \"xfce\"\n", "keyring = \"gnome-keyring\"\ndesktop = \"none\"\n"}) {
+        CHECK(checked(lines).contains("`keyring`"));
+    }
+    CHECK(checked("keyring = \"gnome-keyring\"\nexcluded_packages = [\"gnome-keyring\"]\n").contains("`excluded_packages`"));
+}
+
 TEST_CASE("scripts are read")
 {
     const Directory directory{};

@@ -64,6 +64,7 @@ const std::array kFields{
     Field{"timezone"sv, &Settings::timezone},
     Field{"hardware_clock"sv, &Settings::hardware_clock},
     Field{"kernels"sv, &Settings::kernels},
+    Field{"keyring"sv, &Settings::keyring},
     Field{"boot_loader"sv, &Settings::boot_loader},
     Field{"root_file_system"sv, &Settings::root_file_system},
     Field{"root_mount_options"sv, &Settings::root_mount_options},
@@ -976,6 +977,17 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
                 return wrong(fmt::format("`{}`: which firewall is installed is said by `firewall`, not by naming \"{}\" here",
                     packages == &settings.additional_packages ? "additional_packages" : "excluded_packages", name));
             }
+        }
+    }
+    if (!settings.keyring.empty()) {
+        if (settings.keyring != "gnome-keyring"sv) {
+            return wrong("`keyring`: `gnome-keyring`, or empty for the desktop's own");
+        }
+        if (!std::ranges::contains(desktops, "kde"sv)) {
+            return wrong("`keyring`: only with the desktop `kde`");
+        }
+        if (std::ranges::contains(settings.excluded_packages, settings.keyring)) {
+            return wrong("`excluded_packages`: \"gnome-keyring\" is what `keyring` asks for");
         }
     }
     if (const auto& size = settings.system_log_max_size; !size.empty() && !log_size(size)) {

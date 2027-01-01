@@ -47,6 +47,9 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 16> kDesktop
 // the login managers the desktops come with
 constexpr std::array kLoginManagers{"plasma-login-manager"sv, "lightdm"sv, "sddm"sv, "gdm"sv, "lxdm"sv, "greetd"sv};
 
+// unlocks KWallet's own store as the user logs in
+constexpr auto kWalletLogin = "kwallet-pam"sv;
+
 // a login manager, or a greeter one of them shows
 auto of_login_screen(std::string_view package) noexcept -> bool {
     return package.contains("greeter"sv) || std::ranges::find(kLoginManagers, package) != kLoginManagers.end();
@@ -590,6 +593,16 @@ auto write_package_lists(const Settings& settings, const std::string& lists, con
         }
     }
 
+    // KWallet keeps nothing itself then
+    const bool other_keyring = !settings.keyring.empty();
+    if (other_keyring) {
+        wanted->push_back(settings.keyring);
+        std::erase(*wanted, kWalletLogin);
+        if (auto without = remove_packages(*profiles, {std::string{kWalletLogin}}); without) {
+            profiles = std::move(*without);
+        }
+    }
+
     // en_US.UTF-8 as packages name a language: en-us
     std::string language{settings.locale.substr(0, settings.locale.find('.'))};
     std::ranges::transform(language, language.begin(), [](char ch) {
@@ -635,6 +648,9 @@ auto write_package_lists(const Settings& settings, const std::string& lists, con
     auto excluded = settings.excluded_packages;
     // on none of the lists: the installer adds it by itself, unless told not to
     std::erase(excluded, kRecovery);
+    if (other_keyring) {
+        std::erase(excluded, kWalletLogin);
+    }
     // left out already
     std::erase_if(excluded, [&](const std::string& package) { return std::ranges::find(together.left_out, package) != together.left_out.end(); });
     auto final_lists = remove_packages(*with_added, excluded);

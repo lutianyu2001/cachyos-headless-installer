@@ -74,6 +74,8 @@ struct Settings {
     std::vector<std::string> kernels{"linux-cachyos"};
     // what `desktop` names; the first is the one the login screen starts with
     std::vector<std::string> desktops{"kde"};
+    // where programs save passwords; empty: in what the desktop comes with
+    std::string keyring{};
 
     std::string boot_loader{"grub"};
     std::string root_file_system{"btrfs"};

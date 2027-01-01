@@ -23,6 +23,8 @@ keymap = "us"
 timezone = "America/New_York"
 kernels = ["linux-cachyos", "linux-cachyos-lts"]
 desktop = "kde"
+# the passwords the existing system saved in the GNOME keyring, which is in the home directory, go on being used
+keyring = "gnome-keyring"
 # the computer goes on starting the existing system
 boot_entry = "last"
 
