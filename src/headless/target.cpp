@@ -312,7 +312,7 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
     if (target.kernel_space != 0 || target.recovery_space != 0) {
         const auto mounted = work.path() + "/esp";
         fs::create_directory(mounted, failed);
-        if (!run({"mount", "-o", "ro", "-t", "vfat", target.esp_dev, mounted}).ok()) {
+        if (!mount_esp(target.esp_dev, mounted)) {
             return wrong(fmt::format("could not mount \"{}\" to see how much room it has", target.esp_dev));
         }
         struct statvfs room{};
@@ -341,6 +341,15 @@ auto inspect(Settings& settings) noexcept -> std::expected<Target, std::string> 
         target.stale = boot_entry(target, R"(\EFI\cachyos\grubx64.efi)");
     }
     return target;
+}
+
+auto mount_esp(const std::string& device, const std::string& directory) noexcept -> bool {
+    if (run({"mount", "-o", "ro", "-t", "vfat", device, directory}, {.quiet = true}).ok()) {
+        return true;
+    }
+    // A file system that is mounted for writing is mounted a second time only for writing too: this place alone is
+    // then made one for reading.
+    return run({"mount", "-t", "vfat", device, directory}).ok() && run({"mount", "-o", "remount,bind,ro", directory}).ok();
 }
 
 auto on_this_computer(const Settings& settings) noexcept -> bool {

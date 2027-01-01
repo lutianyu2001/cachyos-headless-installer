@@ -54,6 +54,10 @@ struct Target {
 /// The number of the firmware's boot entry that starts `loader` from the EFI system partition, empty when none.
 [[nodiscard]] auto boot_entry(const Target& target, std::string_view loader) noexcept -> std::string;
 
+/// Mounts the EFI system partition at `directory`, to be read there. It may be mounted elsewhere already, as it is on
+/// most systems that are running.
+[[nodiscard]] auto mount_esp(const std::string& device, const std::string& directory) noexcept -> bool;
+
 /// Shows what the install will do.
 void show_plan(const Settings& settings, const Target& target) noexcept;
 

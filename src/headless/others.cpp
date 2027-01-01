@@ -63,7 +63,7 @@ auto look_at_others(const Target& target) noexcept -> Others {
     others.entries     = entries.output;
 
     const WorkDirectory work{};
-    if (!work.made() || !run({"mount", "-o", "ro", "-t", "vfat", target.esp_dev, work.path()}).ok()) {
+    if (!work.made() || !mount_esp(target.esp_dev, work.path())) {
         return others;
     }
     std::error_code failed{};
