@@ -128,6 +128,7 @@ add_executable(${PROJECT_NAME}
    src/headless/firewall.cpp src/headless/firewall.hpp
    src/headless/format.cpp src/headless/format.hpp
    src/headless/install.cpp src/headless/install.hpp
+   src/headless/keyboard.cpp src/headless/keyboard.hpp
    src/headless/licenses.cpp src/headless/licenses.hpp
    src/headless/messages.cpp src/headless/messages.hpp
    src/headless/others.cpp src/headless/others.hpp

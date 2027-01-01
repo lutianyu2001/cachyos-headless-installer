@@ -413,23 +413,8 @@ class Setup final {
         if (!x11.save()) {
             return wrong("could not write \"/etc/X11/xorg.conf.d/00-keyboard.conf\"");
         }
-        // the console's keymap that goes with the layout and its variant, where systemd knows one; the console is
-        // where the passphrase of an encrypted disk is typed
-        std::string console{};
-        for (const auto line : lines_of(read_file(m_root + "/usr/share/systemd/kbd-model-map"))) {
-            const auto words = words_of(line);
-            if (words.size() >= 4 && !words[0].starts_with('#') && words[1] == m_settings.keymap && words[3] == variant) {
-                console = words[0];
-                break;
-            }
-        }
         auto vconsole = TextFile::load(m_root + "/etc/vconsole.conf");
         std::erase_if(vconsole.lines, [](const std::string& line) { return line.starts_with("XKBLAYOUT="sv) || line.starts_with("XKBVARIANT="sv); });
-        for (auto& line : vconsole.lines) {
-            if (!console.empty() && line.starts_with("KEYMAP="sv)) {
-                line = fmt::format("KEYMAP={}", console);
-            }
-        }
         vconsole.lines.push_back(fmt::format("XKBLAYOUT={}", m_settings.keymap));
         vconsole.lines.push_back(fmt::format("XKBVARIANT={}", variant));
         return vconsole.save() ? Result{} : wrong("could not write \"/etc/vconsole.conf\"");

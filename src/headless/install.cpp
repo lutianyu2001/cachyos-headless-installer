@@ -4,6 +4,7 @@
 #include "headless/install.hpp"
 #include "headless/files.hpp"
 #include "headless/format.hpp"
+#include "headless/keyboard.hpp"
 #include "headless/messages.hpp"
 #include "headless/packages.hpp"
 #include "headless/post_install.hpp"
@@ -353,6 +354,7 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     config.hostname               = settings.host_name;
     config.locale                 = settings.locale;
     config.xkbmap                 = settings.keymap;
+    config.console_keymap         = console_keymap(settings.keymap, settings.keymap_variant);
     config.timezone               = settings.timezone;
     config.user_name              = settings.user_name;
     config.user_pass              = throwaway;
