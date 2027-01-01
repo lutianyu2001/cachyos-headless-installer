@@ -3,7 +3,7 @@
 
 #pragma once
 
-// A signal that asks the program to end (the terminal's Ctrl+C, `kill`) does not end it on the spot: it is
+// A signal that asks the program to end (the terminal's "Ctrl+C", `kill`) does not end it on the spot: it is
 // remembered, what the program started is stopped, and the program takes back what it put on the computer
 // before it leaves.
 

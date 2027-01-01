@@ -237,7 +237,7 @@ auto problem_of(const FirewallRule& rule, bool deny, bool ufw) -> std::string {
         const bool known_form = letter(rule.name.front()) && rule.name.size() <= kLongestName
             && std::ranges::all_of(rule.name, [](char ch) { return letter(ch) || digit(ch) || ch == '-' || ch == '_'; });
         if (!known_form) {
-            return fmt::format("`name`: letters, digits, \"-\" and \"_\", a letter first, at most {} of them, not \"{}\"", kLongestName, rule.name);
+            return fmt::format("`name`: letters, digits, '-' and '_', a letter first, at most {} of them, not \"{}\"", kLongestName, rule.name);
         }
     }
     if (!rule.description.empty()) {

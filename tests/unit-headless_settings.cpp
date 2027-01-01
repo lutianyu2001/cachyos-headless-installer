@@ -539,7 +539,7 @@ TEST_CASE("the subvolumes of the root file system")
     CHECK(of("btrfs_subvolumes = [{ name = \"@home\", mount = \"/home\" }, { name = \"@\", mount = \"/\" }]") == "@:/ @home:/home ");
 
     CHECK(checked("btrfs_subvolumes = [{ name = \"@home\", mount = \"/home\" }]").contains("is missing"));
-    CHECK(checked("btrfs_subvolumes = [{ name = \"root\", mount = \"/\" }]").contains("is named \"@\""));
+    CHECK(checked("btrfs_subvolumes = [{ name = \"root\", mount = \"/\" }]").contains("is named '@'"));
     CHECK(checked("root_file_system = \"xfs\"\nbtrfs_subvolumes = [{ name = \"@\", mount = \"/\" }]").contains("only with"));
     CHECK(checked("btrfs_subvolumes = [{ name = \"@\", mount = \"/\" }, { name = \"@a\", mount = \"/a\" }, { name = \"@a\", mount = \"/b\" }]").contains("named twice"));
 }

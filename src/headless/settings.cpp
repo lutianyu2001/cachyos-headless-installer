@@ -562,7 +562,7 @@ auto wrong_partitions(const Settings& settings) -> std::string {
             return wrong(fmt::format("`file_system` is {}", listed(kPartitionUses)));
         }
         if (!std::ranges::all_of(entry.label, [](char ch) { return word(ch) || ch == '.'; }) || entry.label.size() > longest_label(entry.file_system)) {
-            return wrong(fmt::format("`label`: letters, digits, \"-\", \"_\" and \".\", at most {} with `{}`", longest_label(entry.file_system), entry.file_system));
+            return wrong(fmt::format("`label`: letters, digits, '-', '_' and '.', at most {} with `{}`", longest_label(entry.file_system), entry.file_system));
         }
         if (entry.is_swap()) {
             if (!entry.mount.empty() || !entry.mount_options.empty()) {
@@ -576,7 +576,7 @@ auto wrong_partitions(const Settings& settings) -> std::string {
         if (entry.mount.empty()) {
             return wrong("`mount`, the directory it is for, is missing");
         }
-        if (const auto problem = entry.mount == "/"sv ? "`root` is the partition for \"/\""s : wrong_mount(entry.mount); !problem.empty()) {
+        if (const auto problem = entry.mount == "/"sv ? "`root` is the partition for '/'"s : wrong_mount(entry.mount); !problem.empty()) {
             return wrong(fmt::format("`mount`: {}", problem));
         }
         if (const auto problem = wrong_options(entry.mount_options); !problem.empty()) {
@@ -597,10 +597,10 @@ auto wrong_partitions(const Settings& settings) -> std::string {
     std::vector<std::string> names{};
     for (const auto& [name, mount] : subvolumes) {
         if (name.empty() || !std::ranges::all_of(name, [](char ch) { return word(ch) || ch == '@' || ch == '.'; }) || name.starts_with('.')) {
-            return fmt::format("`btrfs_subvolumes`: `name` has letters, digits, \"@\", \"-\", \"_\" and \".\", not \"{}\"", name);
+            return fmt::format("`btrfs_subvolumes`: `name` has letters, digits, '@', '-', '_' and '.', not \"{}\"", name);
         }
         if ((mount == "/"sv) != (name == "@"sv)) {
-            return "`btrfs_subvolumes`: the one for \"/\" is named \"@\", and no other is";
+            return "`btrfs_subvolumes`: the one for '/' is named '@', and no other is";
         }
         if (const auto problem = wrong_mount(mount); !problem.empty()) {
             return fmt::format("`btrfs_subvolumes`, \"{}\": {}", name, problem);
@@ -811,7 +811,7 @@ auto check_setting(std::string_view name, std::string_view value) noexcept -> st
         const bool known_form = !value.empty() && value.front() != '-'
             && std::ranges::all_of(value, [](char ch) { return lower(ch) || upper(ch) || digit(ch) || ch == '-'; });
         if (!known_form) {
-            return fmt::format("`host_name`: only letters, digits and \"-\": {}", value);
+            return fmt::format("`host_name`: only letters, digits and '-': {}", value);
         }
     }
     return {};
@@ -880,7 +880,7 @@ auto check_settings(const Settings& settings) noexcept -> std::expected<void, st
         return wrong(fmt::format("`boot_entry`: {}", listed(kBootEntries)));
     }
     if (settings.full_name.find_first_of(":,="sv) != std::string::npos) {
-        return wrong("`full_name`: without \":\", \",\" and \"=\"");
+        return wrong("`full_name`: without ':', ',' and '='");
     }
     if (settings.keymap.empty() || !std::ranges::all_of(settings.keymap, word)) {
         return wrong(fmt::format("`keymap`: a layout such as `us` or `de`, not \"{}\"", settings.keymap));

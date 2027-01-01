@@ -4,14 +4,14 @@
 
 # An example of `[[scripts]]`: gives CachyOS's recovery image the network, which it comes without. It adds the drivers
 # of the common wired cards and of Intel's and some of MediaTek's Wi-Fi cards, and asks for an address on every one of
-# them (DHCP). A cable needs nothing more. For Wi-Fi, press Ctrl+Alt+F2 in the recovery image, where iwctl runs, and
+# them (DHCP). A cable needs nothing more. For Wi-Fi, press "Ctrl+Alt+F2" in the recovery image, where iwctl runs, and
 # type:
 #
 #   station wlan0 scan
 #   station wlan0 get-networks
 #   station wlan0 connect <NETWORK>
 #
-# The password is asked for and not saved. Ctrl+Alt+F1 leads back to the menu. In the settings:
+# The password is asked for and not saved. "Ctrl+Alt+F1" leads back to the menu. In the settings:
 #
 #   [[scripts]]
 #   when = "download"
@@ -229,7 +229,7 @@ add() {
         sbctl sign "$esp/$addon"
     fi
     if [ -n "$wifi" ]; then
-        printf '  -> The recovery image has the network: over a cable by itself, over Wi-Fi with Ctrl+Alt+F2\n'
+        printf '  -> The recovery image has the network: over a cable by itself, over Wi-Fi with "Ctrl+Alt+F2"\n'
     else
         printf '  -> The recovery image has the network over a cable; for Wi-Fi the package iwd is missing\n'
     fi

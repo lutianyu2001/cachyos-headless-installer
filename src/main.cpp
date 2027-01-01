@@ -124,9 +124,9 @@ auto ask_wish() noexcept -> Wish {
     forget_signal();
     fmt::print("\n");
     msg("The download is paused; nothing was changed");
-    msg2("Enter: go on");
+    msg2("\"Enter\": go on");
     msg2("\"leave\": end here and keep what was downloaded, for another run");
-    msg2("\"stop\", or Ctrl+C again: end here and delete what this run downloaded");
+    msg2("\"stop\", or \"Ctrl+C\" again: end here and delete what this run downloaded");
     while (true) {
         const auto answer = ask_line("Go on, leave or stop");
         if (!answer) {

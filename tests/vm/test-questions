@@ -41,7 +41,7 @@ def without_terminal(*arguments):
 def at_terminal(arguments, steps):
     """Runs the installer on a terminal of its own and types each answer once the text before it has come."""
     ours, theirs = pty.openpty()
-    # the terminal is the one its Ctrl+C comes from
+    # the terminal is the one its "Ctrl+C" comes from
     child = subprocess.Popen([installer, *arguments], stdin=theirs, stdout=theirs, stderr=theirs,
                              start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
     os.close(theirs)
@@ -130,7 +130,7 @@ try:
              ("The partition to format and install onto", value("root")),
              ("The EFI system partition", value("esp")),
              ("The computer's host name", "not a name!"),
-             ("only letters, digits and \"-\"", None),
+             ("only letters, digits and '-'", None),
              ("The computer's host name", value("host_name")),
              ("The user's login name", value("user_name")),
              (FIRST, "install"),
@@ -150,11 +150,11 @@ try:
 
     downloads = f"{directory}/questions_downloads"
     to = ["--download-dir", downloads]
-    case("Ctrl+C in the download, Ctrl+C again: what was downloaded is deleted",
+    case('"Ctrl+C" in the download, "Ctrl+C" again: what was downloaded is deleted',
          at_terminal([*to, full], [(FIRST, "download"), (UNDER_WAY, b"\x03"), (PAUSED, b"\x03")]), 1,
          has=["what was downloaded is deleted"])
     left("nothing is left of it", not os.path.exists(downloads))
-    case("Ctrl+C, go on, Ctrl+C, \"leave\": what was downloaded stays",
+    case('"Ctrl+C", go on, "Ctrl+C", "leave": what was downloaded stays',
          at_terminal([*to, full], [(FIRST, "download"), (UNDER_WAY, b"\x03"), (PAUSED, ""), (UNDER_WAY, b"\x03"),
                                    (PAUSED, "leave")]), 1, has=["another run goes on from there"])
     left("the directory is there", os.path.isdir(downloads))

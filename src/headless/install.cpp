@@ -348,7 +348,7 @@ auto install_once(const Prepared& prepared, const std::string& shared) noexcept 
     }
     // the installer mounts the new system there; something else may be mounted there now
     if (::chdir("/") != 0) {
-        return fail("could not change to \"/\"");
+        return fail("could not change to '/'");
     }
     if (run({"mountpoint", "-q", "/mnt"}).ok()) {
         static_cast<void>(run({"umount", "-R", "-l", "/mnt"}, {.show = true}));
