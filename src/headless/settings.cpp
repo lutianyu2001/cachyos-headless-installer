@@ -40,7 +40,7 @@ struct Field {
     Member member;
 };
 
-// every key a settings file may hold, besides `extends`, `desktop`, the firewall's and the lists of tables
+// every key a settings file may hold, besides `extends`, `desktop`, `ssh_ports`, the firewall's and the lists of tables
 const std::array kFields{
     Field{"root"sv, &Settings::root},
     Field{"esp"sv, &Settings::esp},
@@ -195,6 +195,54 @@ auto strings_of(const toml::node& node) -> std::optional<std::vector<std::string
         values.push_back(*value);
     }
     return values;
+}
+
+// The ports of each SSH server: a port is a server of its own, and a list in the list is one server with several.
+auto ssh_servers_of(const toml::node& node) -> std::expected<std::vector<std::vector<int>>, std::string> {
+    const auto wrong = [] {
+        return std::unexpected("`ssh_ports` takes a port from 1 to 65535, or a list with an entry for each SSH server: a port, or "
+                               "a list of ports such as in `[[22, 2222], 120]`"s);
+    };
+    const auto port_of = [](const toml::node& element) -> std::optional<int> {
+        const auto value = element.value<std::int64_t>();
+        return element.is_integer() && value && *value >= 1 && *value <= 65535 ? std::optional{static_cast<int>(*value)} : std::nullopt;
+    };
+    const auto ports_of = [&](const toml::node& element) {
+        std::vector<int> ports{};
+        if (const auto* list = element.as_array(); list != nullptr) {
+            for (const auto& one : *list) {
+                // 0 is no port
+                ports.push_back(port_of(one).value_or(0));
+            }
+        } else {
+            ports.push_back(port_of(element).value_or(0));
+        }
+        return ports;
+    };
+    std::vector<std::vector<int>> servers{};
+    if (const auto* list = node.as_array(); list != nullptr) {
+        for (const auto& element : *list) {
+            servers.push_back(ports_of(element));
+        }
+    } else {
+        servers.push_back(ports_of(node));
+    }
+    std::vector<int> all{};
+    for (const auto& ports : servers) {
+        if (ports.empty()) {
+            return wrong();
+        }
+        for (const auto port : ports) {
+            if (port == 0) {
+                return wrong();
+            }
+            if (std::ranges::find(all, port) != all.end()) {
+                return std::unexpected(fmt::format("`ssh_ports`: port {} is named twice", port));
+            }
+            all.push_back(port);
+        }
+    }
+    return servers;
 }
 
 // One key of a rule of the firewall: what it should have been, empty when it is right.
@@ -635,6 +683,14 @@ auto apply(Settings& settings, const std::string& file, const toml::table& table
             settings.desktops = std::move(*desktops);
             continue;
         }
+        if (name == "ssh_ports"sv) {
+            auto servers = ssh_servers_of(node);
+            if (!servers) {
+                return fmt::format("\"{}\", line {}: {}", file, node.source().begin.line, servers.error());
+            }
+            settings.ssh_ports = std::move(*servers);
+            continue;
+        }
         const auto field = std::ranges::find(kFields, name, &Field::name);
         if (field == kFields.end()) {
             return fmt::format("\"{}\", line {}: no setting is named \"{}\"", file, key.source().begin.line, name);
@@ -688,6 +744,13 @@ auto load_settings(const std::string& file) noexcept -> std::expected<Settings, 
 
 auto is_within(std::string_view path, std::string_view directory) noexcept -> bool {
     return path == directory || directory == "/"sv || (path.starts_with(directory) && path.substr(directory.size()).starts_with('/'));
+}
+
+auto ssh_ports_of(const Settings& settings) noexcept -> std::vector<std::vector<int>> {
+    if (settings.ssh_ports.empty() && !settings.ssh_authorized_keys.empty()) {
+        return {{22}};
+    }
+    return settings.ssh_ports;
 }
 
 auto is_address(std::string_view lists) noexcept -> bool {

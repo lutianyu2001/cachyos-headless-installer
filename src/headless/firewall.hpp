@@ -46,6 +46,10 @@ struct Firewall {
     [[nodiscard]] auto customized() const noexcept -> bool { return incoming != "deny" || !allow.empty() || !deny.empty(); }
 };
 
+/// The firewall with the ports the SSH servers listen on let in. A port that one of the settings' rules is about is left
+/// to those rules.
+[[nodiscard]] auto with_ssh_ports(Firewall firewall, const std::vector<std::vector<int>>& servers) noexcept -> Firewall;
+
 /// What is wrong with the settings, or beyond the chosen firewall; empty when nothing is.
 [[nodiscard]] auto check_firewall(const Firewall& firewall) noexcept -> std::string;
 

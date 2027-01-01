@@ -9,7 +9,7 @@
 #include <array>      // for array
 #include <charconv>   // for from_chars
 #include <optional>   // for optional
-#include <ranges>     // for views::reverse
+#include <ranges>     // for views::reverse, views::join
 #include <tuple>      // for tuple
 
 #include <fmt/format.h>
@@ -345,7 +345,32 @@ auto in_xml(std::string_view text) -> std::string {
     return result;
 }
 
+// whether a rule names the TCP port, or all of TCP
+auto about_port(const FirewallRule& rule, int number) -> bool {
+    return std::ranges::find(rule.protocols, "tcp"sv) != rule.protocols.end() || std::ranges::any_of(rule.ports, [&](const std::string& text) {
+        const auto port = port_of(text);
+        return port && port->protocol == "tcp"sv && port->first <= number && number <= port->last;
+    });
+}
+
 }  // namespace
+
+auto with_ssh_ports(Firewall firewall, const std::vector<std::vector<int>>& servers) noexcept -> Firewall {
+    if (firewall.program == "none"sv || firewall.incoming == "allow"sv) {
+        return firewall;
+    }
+    FirewallRule rule{};
+    for (const auto port : servers | std::views::join) {
+        const auto about = [&](const FirewallRule& own) { return about_port(own, port); };
+        if (std::ranges::none_of(firewall.allow, about) && std::ranges::none_of(firewall.deny, about)) {
+            rule.ports.push_back(fmt::format("{}/tcp", port));
+        }
+    }
+    if (!rule.ports.empty()) {
+        firewall.allow.push_back(std::move(rule));
+    }
+    return firewall;
+}
 
 auto check_firewall(const Firewall& firewall) noexcept -> std::string {
     if (firewall.program != "ufw"sv && firewall.program != "firewalld"sv && firewall.program != "none"sv) {

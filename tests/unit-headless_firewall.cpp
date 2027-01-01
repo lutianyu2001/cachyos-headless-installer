@@ -140,6 +140,22 @@ TEST_CASE("what a firewall can do")
     }
 }
 
+TEST_CASE("the ports of the SSH server are let in")
+{
+    using Rules = std::vector<FirewallRule>;
+    const auto allowed = [](Firewall firewall) { return headless::with_ssh_ports(std::move(firewall), {{22}, {120}}).allow; };
+    CHECK(allowed({}) == Rules{ports({"22/tcp", "120/tcp"})});
+    CHECK(allowed({.program = "firewalld"}) == Rules{ports({"22/tcp", "120/tcp"})});
+    CHECK(allowed({.incoming = "allow"}).empty());
+    CHECK(allowed({.program = "none"}).empty());
+    CHECK(headless::with_ssh_ports({}, {}).allow.empty());
+    CHECK(headless::with_ssh_ports({}, {{22, 2222}, {120}}).allow == Rules{ports({"22/tcp", "2222/tcp", "120/tcp"})});
+    // a rule of the settings decides about its port alone
+    const FirewallRule own{.ports = {"100-200/tcp"}, .from = {"192.168.0.0/24"}};
+    CHECK(allowed({.allow = {own}}) == Rules{own, ports({"22/tcp"})});
+    CHECK(allowed({.deny = {ports({"22/tcp"})}}) == Rules{ports({"120/tcp"})});
+    CHECK(allowed({.allow = {ports({"22/udp"})}}) == Rules{ports({"22/udp"}), ports({"22/tcp", "120/tcp"})});
+}
 TEST_CASE("what the firewalls are told")
 {
     const std::vector<FirewallRule> allow{

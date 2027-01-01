@@ -208,6 +208,32 @@ TEST_CASE("`desktop` names one desktop or several")
     CHECK(desktops("[1]").front().contains("`desktop` takes a string in quotes, or a list of them"));
 }
 
+TEST_CASE("`ssh_ports` names the ports of each SSH server")
+{
+    using Servers = std::vector<std::vector<int>>;
+    const auto read = [](std::string_view line) {
+        const File file{std::string{kSmallest} + "\n" + std::string{line} + "\n"};
+        return headless::load_settings(file.path());
+    };
+    CHECK(headless::ssh_ports_of(*read("")).empty());
+    CHECK(headless::ssh_ports_of(*read("ssh_ports = []")).empty());
+    CHECK(headless::ssh_ports_of(*read("ssh_authorized_keys = \"key.pub\"")) == Servers{{22}});
+    CHECK(headless::ssh_ports_of(*read("ssh_ports = 120")) == Servers{{120}});
+    CHECK(headless::ssh_ports_of(*read("ssh_ports = [22, 120]")) == Servers{{22}, {120}});
+    CHECK(headless::ssh_ports_of(*read("ssh_ports = [[22, 2222], 120]")) == Servers{{22, 2222}, {120}});
+    CHECK(headless::ssh_ports_of(*read("ssh_ports = [120, [22, 2222]]")) == Servers{{120}, {22, 2222}});
+    for (const auto line : {"ssh_ports = 0"sv, "ssh_ports = 65536"sv, "ssh_ports = [\"22\"]"sv, "ssh_ports = 22.5"sv, "ssh_ports = true"sv,
+             "ssh_ports = [[]]"sv, "ssh_ports = [22, [120, [2222]]]"sv}) {
+        const auto settings = read(line);
+        REQUIRE_FALSE(settings.has_value());
+        CHECK(settings.error().contains("`ssh_ports` takes a port"));
+    }
+    for (const auto line : {"ssh_ports = [22, 22]"sv, "ssh_ports = [[22, 2222], 22]"sv}) {
+        const auto settings = read(line);
+        REQUIRE_FALSE(settings.has_value());
+        CHECK(settings.error().contains("port 22 is named twice"));
+    }
+}
 TEST_CASE("the largest size of the system log")
 {
     const auto problem = [](std::string_view value) { return checked(fmt::format("system_log_max_size = \"{}\"\n", value)); };

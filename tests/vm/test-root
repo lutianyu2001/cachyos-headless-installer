@@ -75,7 +75,10 @@ cat /home/tester/marker
 cat /proc/cmdline
 getent passwd tester; id tester; passwd -S tester
 echo "hardware clock: $(tail -n 1 /etc/adjtime)"
-echo "sshd: $(systemctl is-enabled sshd.service)"
+echo "sshd: $(systemctl is-enabled sshd.service), listening on $(ss -Hltnp | sed -n 's/.*:\([0-9]*\) .*"sshd".*/\1/p' | sort -nu | paste -sd ' ' -)"
+for unit in /etc/systemd/system/sshd-port-*.service; do
+  [ ! -e "$unit" ] || echo "$(basename "$unit"): $(systemctl is-enabled "$(basename "$unit")") $(systemctl is-active "$(basename "$unit")")"
+done
 find /home/tester/.ssh /etc/NetworkManager/system-connections -printf '%M %u:%g %p\n' 2> /dev/null
 cat /home/tester/.ssh/authorized_keys 2> /dev/null
 nmcli -t -f NAME,TYPE,DEVICE connection

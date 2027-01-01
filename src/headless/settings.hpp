@@ -100,6 +100,8 @@ struct Settings {
     bool update_reminders{true};
     bool copy_network_connections{false};
     std::string ssh_authorized_keys{};
+    // a list of ports for each SSH server; empty: what `ssh_ports_of` says
+    std::vector<std::vector<int>> ssh_ports{};
     std::string ssh_host_keys{};
     std::string root_uuid{};
     std::string kernel_parameters{};
@@ -141,6 +143,9 @@ struct Settings {
 
 /// Whether `path` is `directory` or something in it.
 [[nodiscard]] auto is_within(std::string_view path, std::string_view directory) noexcept -> bool;
+
+/// The ports of each SSH server of the new system, the first being `sshd.service`; none when none is started.
+[[nodiscard]] auto ssh_ports_of(const Settings& settings) noexcept -> std::vector<std::vector<int>>;
 
 /// Whether `package_lists` is an address on the internet.
 [[nodiscard]] auto is_address(std::string_view lists) noexcept -> bool;

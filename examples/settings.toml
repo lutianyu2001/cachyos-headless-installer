@@ -98,8 +98,8 @@ list_other_systems = false
 
 # The firewall: `ufw`, `firewalld` (with `firewall-config`, its window, on a desktop) or `none`.
 firewall = "ufw"
-# Connections from other computers that no rule is about: `deny` refuses them, `allow` lets them in. With KDE, KDE
-# Connect is let in either way; with `firewalld` and `deny`, so is ssh, as firewalld comes.
+# Connections from other computers that no rule is about: `deny` refuses them, `allow` lets them in. With `deny`, KDE
+# Connect is still let in with KDE, the SSH server on its `ssh_ports`, and with `firewalld` port 22 in any case.
 firewall_incoming = "deny"
 # What is let in: a port (`"22/tcp"`), a range of them (`"8000-8100/udp"`), or a rule in braces, on one line:
 #   { name = "web", description = "The test server", ports = ["80/tcp", "3000-3999/tcp"], from = "192.168.0.0/24" }
@@ -142,8 +142,12 @@ update_reminders = true
 # `true`: the network connections NetworkManager has saved on this system, with their passwords, are taken along.
 copy_network_connections = false
 # The public keys that may log in over SSH as the user, one a line, or the files that hold them, named from where this
-# file is. With one the SSH server starts with the computer; `ufw` lets ssh in only with `firewall_allow`.
+# file is.
 ssh_authorized_keys = ""
+# The ports for SSH: `[22, 2222]` starts two SSH servers with the computer, one on each port, and `[[22, 2222], 120]`
+# one on the first two and another on the third. The firewall lets these ports in, except for one that a rule of
+# `firewall_allow` or `firewall_deny` is about. Empty: with `ssh_authorized_keys` a server on 22, otherwise none.
+ssh_ports = []
 # The SSH host keys, so that other computers go on recognising this one: the private keys themselves, one after
 # another, or the files that hold them, a line each, named from where this file is. Empty: new keys.
 ssh_host_keys = ""

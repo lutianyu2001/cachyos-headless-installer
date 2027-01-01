@@ -22,6 +22,7 @@
 #include <sstream>     // for istringstream
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 namespace fs = std::filesystem;
 using namespace std::string_literals;
@@ -493,7 +494,8 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
         }
         msg2(fmt::format("network connections taken along: {}", names.empty() ? "none, NetworkManager has none saved on this system" : names));
     }
-    const auto& firewall = settings.firewall;
+    const auto ssh_ports = ssh_ports_of(settings);
+    const auto firewall  = with_ssh_ports(settings.firewall, ssh_ports);
     if (firewall.program == "none"sv) {
         msg2("firewall: none");
     } else {
@@ -515,9 +517,14 @@ void show_plan(const Settings& settings, const Target& target) noexcept {
     if (!target.ssh_keys.empty()) {
         msg2(fmt::format("SSH host keys: the {} given", count(target.ssh_keys, "-----BEGIN "sv)));
     }
-    if (!target.authorized_keys.empty()) {
-        msg2(fmt::format("SSH server: started with the computer, \"{}\" may log in with {} public {}", settings.user_name, count(target.authorized_keys, "\n"sv),
-            count(target.authorized_keys, "\n"sv) == 1 ? "key" : "keys"));
+    if (!ssh_ports.empty()) {
+        std::string ports{};
+        for (const auto& server : ssh_ports) {
+            ports += fmt::format("{}{} {}", ports.empty() ? "" : ", another on ", server.size() == 1 ? "port" : "ports", fmt::join(server, " and "));
+        }
+        const auto keys = count(target.authorized_keys, "\n"sv);
+        msg2(fmt::format("SSH server, started with the computer: on {}{}", ports,
+            keys == 0 ? ""s : fmt::format("; \"{}\" may log in with {} public {}", settings.user_name, keys, keys == 1 ? "key" : "keys")));
     }
     show_scripts(settings);
 }

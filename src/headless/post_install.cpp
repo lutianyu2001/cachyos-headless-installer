@@ -15,10 +15,12 @@
 #include <algorithm>   // for find_if, sort, any_of, contains
 #include <cctype>      // for tolower
 #include <filesystem>  // for directory_iterator, exists, is_symlink, copy_file
+#include <ranges>      // for views::drop
 #include <regex>       // for regex, regex_replace, regex_search
 #include <tuple>       // for tuple
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 namespace fs = std::filesystem;
 using namespace std::string_literals;
@@ -84,7 +86,7 @@ class Setup final {
       : m_prepared(prepared), m_settings(prepared.settings), m_shared(std::move(shared)), m_root(std::move(root)) { }
 
     auto all() -> Result {
-        for (const auto step : {&Setup::passwords, &Setup::user, &Setup::ssh_host_keys, &Setup::network_connections, &Setup::numbers_and_dates,
+        for (const auto step : {&Setup::passwords, &Setup::user, &Setup::ssh_server, &Setup::ssh_host_keys, &Setup::network_connections, &Setup::numbers_and_dates,
                  &Setup::directory_modes, &Setup::firewall, &Setup::login_screen, &Setup::first_session, &Setup::keyboard, &Setup::system_log,
                  &Setup::kernel_crash_logs, &Setup::boot_menu, &Setup::file_systems, &Setup::rebuild, &Setup::servers,
                  &Setup::scripts}) {
@@ -186,13 +188,13 @@ class Setup final {
     // The installer has set the firewall up as CachyOS has it; what the settings say goes on top. Only the new
     // system's files are written: what is loaded now is the host's firewall.
     auto firewall() -> Result {
-        const auto& wanted = m_settings.firewall;
+        const auto wanted = with_ssh_ports(m_settings.firewall, ssh_ports_of(m_settings));
         if (wanted.program == "none"sv) {
             return {};
         }
         msg2("firewall");
         if (wanted.program == "firewalld"sv) {
-            return wanted.customized() ? firewalld() : Result{};
+            return wanted.customized() ? firewalld(wanted) : Result{};
         }
         const auto conf = m_root + "/etc/ufw/ufw.conf";
         if (wanted.customized()) {
@@ -227,16 +229,16 @@ class Setup final {
         return file.has(setting) && file.save();
     }
 
-    auto firewalld() const -> Result {
+    auto firewalld(const Firewall& wanted) const -> Result {
         std::error_code failed{};
         const auto directory = m_root + "/etc/firewalld/services";
         fs::create_directories(directory, failed);
-        for (const auto& [name, content] : firewalld_services(m_settings.firewall)) {
+        for (const auto& [name, content] : firewalld_services(wanted)) {
             if (!write_file(fmt::format("{}/{}.xml", directory, name), content)) {
                 return wrong(fmt::format("could not write \"/etc/firewalld/services/{}.xml\"", name));
             }
         }
-        for (const auto& command : firewalld_commands(m_settings.firewall)) {
+        for (const auto& command : firewalld_commands(wanted)) {
             if (!in_root(command)) {
                 return wrong("could not give firewalld the rules of the settings");
             }
@@ -447,7 +449,54 @@ class Setup final {
             || !in_root({"chmod", "600", file}) || !in_root({"chown", "-R", fmt::format("{}:", name), directory})) {
             return wrong(fmt::format("could not write \"{}\"", file));
         }
-        return in_root({"systemctl", "enable", "sshd.service"}) ? Result{} : wrong("could not enable `sshd.service`");
+        return {};
+    }
+
+    auto ssh_server() -> Result {
+        if (ssh_ports_of(m_settings).empty()) {
+            return {};
+        }
+        msg2("SSH server");
+        if (!m_settings.ssh_ports.empty()) {
+            std::string conf{};
+            for (const auto port : m_settings.ssh_ports.front()) {
+                conf += fmt::format("Port {}\n", port);
+            }
+            if (!write_file(m_root + "/etc/ssh/sshd_config.d/10-ports.conf", conf)) {
+                return wrong("could not write \"/etc/ssh/sshd_config.d/10-ports.conf\"");
+            }
+        }
+        std::vector<std::string> enable{"systemctl", "enable", "sshd.service"};
+        for (const auto& ports : ssh_ports_of(m_settings) | std::views::drop(1)) {
+            const auto name = fmt::format("sshd-port-{}.service", ports.front());
+            if (!write_file(m_root + "/etc/systemd/system/" + name, ssh_service(ports))) {
+                return wrong(fmt::format("could not write \"/etc/systemd/system/{}\"", name));
+            }
+            enable.push_back(name);
+        }
+        return in_root(enable) ? Result{} : wrong("could not enable the SSH server");
+    }
+
+    // A server beside `sshd.service`, which is written as that one is. It reads the same configuration, whose ports
+    // count for nothing where some are named on the command line.
+    static auto ssh_service(const std::vector<int>& ports) -> std::string {
+        return fmt::format(R"([Unit]
+Description=OpenSSH Daemon on port {0}
+Documentation=man:sshd(8) man:sshd_config(5)
+After=network.target sshdgenkeys.service
+Before=ssh-access.target
+Wants=sshdgenkeys.service ssh-access.target
+ReloadPropagatedFrom=sshd.service
+
+[Service]
+Type=notify-reload
+ExecStart=/usr/bin/sshd -D -o PidFile=none -p {1}
+KillMode=process
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+)", fmt::join(ports, " and "), fmt::join(ports, " -p "));
     }
 
     auto network_connections() -> Result {

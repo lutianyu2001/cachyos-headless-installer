@@ -234,7 +234,8 @@ The one for `/` is always `@`. Its snapshots leave out what the other subvolumes
 | `firewall_allow` | the rules for what is let in | none |
 | `firewall_deny` | the rules for what is refused | none |
 
-With `deny`, firewalld still lets SSH in and ufw does not. KDE Connect is let in with the desktop `kde`.
+With `deny`, KDE Connect is still let in with the desktop `kde`, and so are the [ports for SSH](#ssh). firewalld
+lets port 22 in even without a server.
 
 Let everything in but one port:
 
@@ -377,17 +378,41 @@ copy_network_connections = true
 
 ## SSH
 
+### Ports
+
+Start an SSH server for each port with the computer, and let the ports through the firewall:
+
+```toml
+ssh_ports = [22, 2222]
+```
+
+They are separate services: `sshd.service` for the first port, `sshd-port-2222.service` for the second. Stopping or
+restarting one leaves the other running. All of them read `/etc/ssh/sshd_config`.
+
+One server on several ports is a list in the list:
+
+```toml
+ssh_ports = [[22, 2222], 120]
+```
+
+A port that a [rule](#rules) of yours is about is left to that rule, for example to let it in from one network alone:
+
+```toml
+ssh_ports = 22
+firewall_allow = [{ ports = "22/tcp", from = "192.168.0.0/24" }]
+```
+
+Left out, a server is started only with `ssh_authorized_keys`, on port 22.
+
 ### Public Keys
 
 Log in over SSH with a key:
 
 ```toml
 ssh_authorized_keys = "<PUBLIC_KEY_FILE>"
-firewall_allow = ["22/tcp"]
 ```
 
-The value is a file or the key itself (`ssh-ed25519 ...`); several go on a line each, between `"""`. firewalld lets SSH
-in without the rule.
+The value is a file or the key itself (`ssh-ed25519 ...`); several go on a line each, between `"""`.
 
 ### Host Keys
 

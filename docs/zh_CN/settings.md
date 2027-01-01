@@ -223,7 +223,7 @@ btrfs_subvolumes = [
 | `firewall_allow` | 允许入站的规则 | 无 |
 | `firewall_deny` | 拒绝入站的规则 | 无 |
 
-使用 `deny` 时，firewalld 仍会允许 SSH 入站，ufw 则不会。桌面为 `kde` 时，KDE Connect 会被放行。
+使用 `deny` 时，[SSH 服务器](#ssh)的端口仍会放行；桌面为 `kde` 时，KDE Connect 也会放行。即使不启用 SSH 服务器，firewalld 也会放行 22 端口。
 
 除一个端口外，允许所有入站连接：
 
@@ -361,16 +361,40 @@ copy_network_connections = true
 
 ## SSH
 
+### 端口
+
+为每个端口各启动一个 SSH 服务器，开机时运行，并在防火墙中放行这些端口：
+
+```toml
+ssh_ports = [22, 2222]
+```
+
+它们是各自独立的服务：第一个端口是 `sshd.service`，第二个是 `sshd-port-2222.service`。停止或重启其中一个，不影响另一个。所有服务都读取 `/etc/ssh/sshd_config`。
+
+让一个服务器使用多个端口时，在列表中再写一个列表：
+
+```toml
+ssh_ports = [[22, 2222], 120]
+```
+
+如果你自己的[规则](#规则)已经涉及某个端口，这个端口就只按那条规则处理，例如只允许从一个网络接入：
+
+```toml
+ssh_ports = 22
+firewall_allow = [{ ports = "22/tcp", from = "192.168.0.0/24" }]
+```
+
+省略 `ssh_ports` 时，只有设置了 `ssh_authorized_keys` 才会启动服务器，使用 22 端口。
+
 ### 公钥
 
 使用密钥通过 SSH 登录：
 
 ```toml
 ssh_authorized_keys = "<PUBLIC_KEY_FILE>"
-firewall_allow = ["22/tcp"]
 ```
 
-该值既可以是文件，也可以是密钥本身（`ssh-ed25519 ...`）；若要配置多个密钥，则每个密钥占一行，放在 `"""` 之间。firewalld 无需这条规则即可放行 SSH。
+该值可以是一个文件，也可以是密钥本身（`ssh-ed25519 ...`）；有多个时每行写一个，放在 `"""` 之间。
 
 ### 主机密钥
 
